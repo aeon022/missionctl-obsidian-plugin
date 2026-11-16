@@ -234,7 +234,10 @@ async function loadLibrary(s) {
   } catch (e) { /* Zotero not running */ }
   const f = expand(s.bibFile);
   if (!f || !fs.existsSync(f)) throw new Error(T.noLib(s.bibFile));
-  return { source: path.basename(f), items: JSON.parse(fs.readFileSync(f, "utf8")) };
+  // Datei oder Ordner (z. B. ein Better-BibTeX-Export pro Modul): alle .json zusammenführen, doppelte Schlüssel einmal
+  const files = fs.statSync(f).isDirectory() ? fs.readdirSync(f).filter(x => x.endsWith(".json")).map(x => path.join(f, x)) : [f];
+  const seen = new Map(); for (const x of files) for (const i of JSON.parse(fs.readFileSync(x, "utf8"))) if (!seen.has(i.id)) seen.set(i.id, i);
+  return { source: path.basename(f), items: [...seen.values()] };
 }
 async function fullReference(s, item) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mc-cite-"));
