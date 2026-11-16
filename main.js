@@ -106,7 +106,8 @@ const dm = s => { const d = new Date(s); return LANG === "de" ? `${pad(d.getDate
 const dmy = d => LANG === "de" ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}` : ymd(d);
 const stripFm = t => t.replace(/^---\n[\s\S]*?\n---\n?/, "");
 const words = t => (stripFm(t).replace(/```[\s\S]*?```/g, " ").match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
-const expand = p => (p || "").trim().replace(/^~/, HOME);
+let VAULT = ""; // gesetzt in onload: relative Pfade gelten ab Vault-Ordner (Paket zum Weitergeben)
+const expand = p => { p = (p || "").trim().replace(/^~/, HOME); return p && VAULT && !path.isAbsolute(p) ? path.join(VAULT, p) : p; };
 
 // ---------- data sources (each optional: missing CLI → section hidden) ----------
 const SOURCES = {
@@ -233,7 +234,7 @@ async function loadLibrary(s) {
       }
   } catch (e) { /* Zotero not running */ }
   // mehrere Orte möglich (mit | getrennt), der erste vorhandene gilt – z. B. macOS- und Linux-Pfad derselben Dropbox
-  const f = (s.bibFile || "").split("|").map(x => x.trim().replace(/^~/, HOME)).find(x => x && fs.existsSync(x)) || "";
+  const f = (s.bibFile || "").split("|").map(expand).find(x => x && fs.existsSync(x)) || "";
   if (!f || !fs.existsSync(f)) throw new Error(T.noLib(s.bibFile));
   // Datei oder Ordner (z. B. ein Better-BibTeX-Export pro Modul): alle .json zusammenführen, doppelte Schlüssel einmal
   const files = fs.statSync(f).isDirectory() ? fs.readdirSync(f).filter(x => x.endsWith(".json")).map(x => path.join(f, x)) : [f];
@@ -372,6 +373,7 @@ class ResultModal extends Modal {
 // ---------- plugin ----------
 module.exports = class Missionctl extends Plugin {
   async onload() {
+    VAULT = this.app.vault.adapter.basePath || "";
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
     this.registerView(VIEW, leaf => new Dashboard(leaf, this));
     this.addRibbonIcon("terminal-square", "missionctl", () => this.openDashboard());
@@ -555,5 +557,5 @@ class Settings extends PluginSettingTab {
   }
 }
 
-module.exports.__test = { words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+module.exports.__test = { expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
   citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };

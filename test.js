@@ -22,6 +22,9 @@ assert.strictEqual(t.citation({ citeStyle: "apa" }, item, "12"), "(Smith, 2020, 
 assert.strictEqual(t.citation({ citeStyle: "pandoc" }, item, ""), "[@smithTitle2020]");
 assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B" }, { family: "C" }] }).n, "A et al.");
 
+// relative library paths resolve against the vault folder
+t.setVault("/v"); assert.strictEqual(t.expand("02 Literatur/b.json"), "/v/02 Literatur/b.json"); assert.strictEqual(t.expand("/abs/b.json"), "/abs/b.json"); assert.strictEqual(t.expand("~/x"), path.join(os.homedir(), "x")); t.setVault("");
+
 // project log
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mc-")), f = path.join(dir, "stage.md");
 fs.writeFileSync(f, "# Log\n- 01.01.2020: old\n"); t.appendLog(f, "New entry", new Date(2026, 10, 16));
