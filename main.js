@@ -232,7 +232,8 @@ async function loadLibrary(s) {
         if (items.length) return { source: "Zotero", items };
       }
   } catch (e) { /* Zotero not running */ }
-  const f = expand(s.bibFile);
+  // mehrere Orte möglich (mit | getrennt), der erste vorhandene gilt – z. B. macOS- und Linux-Pfad derselben Dropbox
+  const f = (s.bibFile || "").split("|").map(x => x.trim().replace(/^~/, HOME)).find(x => x && fs.existsSync(x)) || "";
   if (!f || !fs.existsSync(f)) throw new Error(T.noLib(s.bibFile));
   // Datei oder Ordner (z. B. ein Better-BibTeX-Export pro Modul): alle .json zusammenführen, doppelte Schlüssel einmal
   const files = fs.statSync(f).isDirectory() ? fs.readdirSync(f).filter(x => x.endsWith(".json")).map(x => path.join(f, x)) : [f];
@@ -245,7 +246,7 @@ async function fullReference(s, item) {
     fs.writeFileSync(path.join(dir, "b.json"), JSON.stringify([{ ...item, id: "ref" }])); // Schlüssel wie „…2020;2019;“ (unsauberes Jahr in Zotero) bricht nocite
     fs.writeFileSync(path.join(dir, "n.md"), `---\nnocite: '@ref'\nlang: ${LANG === "de" ? "de-AT" : "en-US"}\n---\n`);
     const args = [path.join(dir, "n.md"), "--citeproc", "--bibliography", path.join(dir, "b.json"), "-t", "markdown-citations", "--wrap=none"];
-    if (expand(s.cslFile)) args.push("--csl", expand(s.cslFile));
+    const csl = (s.cslFile || "").split("|").map(expand).find(x => x && fs.existsSync(x)); if (csl) args.push("--csl", csl);
     return (await run("pandoc", args)).replace(/^:::.*$/gm, "").replace(/\\\n/g, "").trim();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
