@@ -1,0 +1,17 @@
+/* missionctl-Dashboard: Terminal-Look, nutzt die Theme-Variablen */
+.mc-dash { font-family: var(--font-monospace); font-size: 13px; padding: 18px 22px; }
+.mc-title { display: flex; gap: 8px; align-items: center; color: var(--text-accent); font-weight: 700; margin-bottom: 14px; }
+.mc-title > span { flex: 1; }
+.mc-btn { font-family: var(--font-monospace); font-size: 11px; }
+.mc-section { border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); margin-bottom: 12px; background: var(--background-secondary); }
+.mc-head { display: flex; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid var(--background-modifier-border); color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
+.mc-count { color: var(--text-accent); font-weight: 700; }
+.mc-section ul { list-style: none; margin: 0; padding: 6px 12px 8px; }
+.mc-section li { display: flex; gap: 12px; padding: 2px 0; color: var(--text-normal); }
+.mc-time { flex: 0 0 9.5em; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mc-late .mc-time { color: var(--color-red); }
+.mc-dim { color: var(--text-faint); }
+.mc-err { color: var(--color-red); }
+.mc-result { width: 100%; font-family: var(--font-text); font-size: 14px; line-height: 1.5; }
+.mc-status { font-family: var(--font-monospace); }
+.mc-mini { margin-left: auto; padding: 0 6px; height: 1.6em; font-size: 10px; }

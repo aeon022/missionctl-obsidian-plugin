@@ -1,0 +1,10 @@
+{
+  "id": "missionctl",
+  "name": "missionctl",
+  "version": "0.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "Dashboard for the missionctl CLI suite (tasks, calendar, mail, posts), daily note, project log, weekly review, local AI via Ollama and study tools for Zotero citations.",
+  "author": "Gerwin Weiher",
+  "authorUrl": "https://missionctl.sh",
+  "isDesktopOnly": true
+}

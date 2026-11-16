@@ -1,0 +1,553 @@
+// missionctl for Obsidian — dashboard for the missionctl CLI suite, daily note, quick tasks, project log,
+// weekly review, local AI (Ollama), study tools (Zotero / CSL-JSON, citations, source check), templates, status bar.
+// Everything runs locally: CLIs on this machine, Ollama and Zotero on localhost. No telemetry, no remote servers.
+const { Plugin, ItemView, Notice, Modal, Setting, PluginSettingTab, SuggestModal, MarkdownView, MarkdownRenderer, Component,
+  requestUrl } = require("obsidian");
+const { execFile } = require("child_process");
+const fs = require("fs"), os = require("os"), path = require("path");
+
+const HOME = os.homedir();
+const BIN_DIRS = [`${HOME}/.local/bin`, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+const ENV = { ...process.env, PATH: [...BIN_DIRS, process.env.PATH || ""].join(":") };
+const VIEW = "missionctl-dashboard";
+
+// ---------- i18n (English default, German if Obsidian runs in German) ----------
+const STR = {
+  en: {
+    loading: "loading …", refresh: "refresh", daily: "Daily note", none: "none", nothingDue: "nothing due",
+    unreachable: "unavailable", events: "Events today & tomorrow", tasks: "Tasks today & overdue", mails: "Unread mail",
+    posts: "Scheduled posts (7 days)", today: "today", tomorrow: "tomorrow", allDay: "all day", toTask: "→ task",
+    taskDone: "✓ task", taskCreated: "Task created (Reminders).", dailyTitle: "Daily note",
+    secEvents: "Events", secTasks: "Tasks (today and overdue)", secPosts: "Posts today", secMail: "Mail", secNotes: "Notes",
+    unread: n => `${n} unread`, due: d => `due ${d}`, building: "Building daily note …",
+    aiWorking: m => `AI (${m}, local) is working …`, aiFail: "Is Ollama running? (ollama serve)", noText: "No text.",
+    insertBelow: "Insert below selection", replaceSel: "Replace selection", copy: "Copy", copied: "Copied.", noSel: "No selection.",
+    to: "To", cc: "CC", account: "Account (mailctl)", saveDraft: "Save as draft in Mail", needSubject: "Subject line and recipient required.",
+    draftSaved: "Draft saved in Mail (not sent).", pickTemplate: "Choose a template …", desktopOnly: "Desktop only.",
+    logPick: "Project log: choose file", logPrompt: (n, d) => `Entry for ${n} (date ${d} is added)`, logged: n => `Added to ${n}`,
+    reviewWorking: "Weekly review: AI is summarising …", reviewTitle: (w, a, b) => `Weekly review W${w} (${a} – ${b})`,
+    reviewSummary: "Summary (local AI — please check)", reviewLog: "Project log this week", reviewNone: "_(no entries)_",
+    noLib: f => `No library: Zotero is not running and ${f || "no CSL-JSON file is set"}`, searchSrc: (s, n) => `Search sources … (${s}, ${n})`,
+    pages: "Page(s) — leave empty if none", pdfPage: "Page in the book (PDF page pre-filled)", markPdf: "Select text in a PDF opened in Obsidian first.",
+    noTarget: "No note to insert into — click into a note once, then back into the PDF.", inserted: n => `Quote inserted into “${n}”`,
+    openMain: "Open the main file of the paper.", noRefs: "No “References”/“Literaturverzeichnis” heading found.",
+    checkTitle: n => `Source check: ${n}`, citedCount: (a, b) => `**${a}** sources cited in the text, **${b}** in the reference list.`,
+    missing: "Cited but not in the reference list", uncited: "In the reference list but not cited", ok: "none ✓",
+    checkNote: "Matched by first author + year. Citations in captions/tables count; please double-check hits.",
+    tasksOut: n => `${n} tasks to Reminders`, create: "Create", tasksCreated: n => `${n} tasks created.`, noTasks: "No open tasks (- [ ] …) in this note.",
+    ok_: "OK", words: n => `${n} words`, st: d => `as of ${d}`,
+  },
+  de: {
+    loading: "lädt …", refresh: "aktualisieren", daily: "Tagesnotiz", none: "keine", nothingDue: "nichts fällig",
+    unreachable: "nicht erreichbar", events: "Termine heute & morgen", tasks: "Aufgaben heute & überfällig", mails: "Mails ungelesen",
+    posts: "Geplante Posts (7 Tage)", today: "heute", tomorrow: "morgen", allDay: "ganztägig", toTask: "→ Aufgabe",
+    taskDone: "✓ Aufgabe", taskCreated: "Aufgabe angelegt (Erinnerungen).", dailyTitle: "Tagesnotiz",
+    secEvents: "Termine", secTasks: "Aufgaben (heute und überfällig)", secPosts: "Posts heute", secMail: "Mails", secNotes: "Notizen",
+    unread: n => `${n} ungelesen`, due: d => `fällig ${d}`, building: "Tagesnotiz wird gebaut …",
+    aiWorking: m => `KI (${m}, lokal) arbeitet …`, aiFail: "Läuft Ollama? (ollama serve)", noText: "Kein Text.",
+    insertBelow: "Unter Auswahl einfügen", replaceSel: "Auswahl ersetzen", copy: "Kopieren", copied: "Kopiert.", noSel: "Keine Auswahl.",
+    to: "An", cc: "CC", account: "Konto (mailctl)", saveDraft: "Als Entwurf in Apple Mail", needSubject: "Betreff-Zeile und Empfänger nötig.",
+    draftSaved: "Entwurf in Apple Mail gespeichert (nicht gesendet).", pickTemplate: "Vorlage wählen …", desktopOnly: "Nur in der Desktop-App.",
+    logPick: "Projekt-Log: Datei wählen", logPrompt: (n, d) => `Eintrag für ${n} (Datum ${d} wird ergänzt)`, logged: n => `Eingetragen in ${n}`,
+    reviewWorking: "Wochenrückblick: KI fasst zusammen …", reviewTitle: (w, a, b) => `Wochenrückblick KW ${w} (${a} – ${b})`,
+    reviewSummary: "Kurzfassung (lokale KI – gegenlesen)", reviewLog: "Projekt-Log der Woche", reviewNone: "_(keine Einträge)_",
+    noLib: f => `Keine Bibliothek: Zotero ist nicht offen und ${f || "keine CSL-JSON-Datei eingestellt"}`, searchSrc: (s, n) => `Quelle suchen … (${s}, ${n})`,
+    pages: "Seite(n) – leer lassen, wenn keine", pdfPage: "Seite im Buch (PDF-Seite vorbelegt)", markPdf: "Im PDF (in Obsidian geöffnet) zuerst Text markieren.",
+    noTarget: "Keine Notiz zum Einfügen offen – Notiz einmal anklicken, dann wieder ins PDF.", inserted: n => `Zitat eingefügt in „${n}“`,
+    openMain: "Hauptdatei der Arbeit öffnen.", noRefs: "Kein Abschnitt „Literaturverzeichnis“/„References“ gefunden.",
+    checkTitle: n => `Quellen-Check: ${n}`, citedCount: (a, b) => `**${a}** Quellen im Text zitiert, **${b}** im Literaturverzeichnis.`,
+    missing: "Zitiert, aber nicht im Literaturverzeichnis", uncited: "Im Literaturverzeichnis, aber nicht zitiert", ok: "keine ✓",
+    checkNote: "Abgleich über erste:n Autor:in + Jahr. Zitate in Bildunterschriften/Tabellen zählen mit; Treffer kurz gegenprüfen.",
+    tasksOut: n => `${n} Aufgaben an Erinnerungen`, create: "Anlegen", tasksCreated: n => `${n} Aufgaben angelegt.`, noTasks: "Keine offenen Aufgaben (- [ ] …) in dieser Notiz.",
+    ok_: "OK", words: n => `${n} Wörter`, st: d => `Stand ${d}`,
+  },
+};
+const LANG = (() => { try { return (window.localStorage.getItem("language") || "en").startsWith("de") ? "de" : "en"; } catch { return "en"; } })();
+const T = STR[LANG];
+const loc = LANG === "de" ? "de-AT" : "en-GB";
+
+const DEFAULTS = {
+  ollamaUrl: "http://localhost:11434", model: "mistral:latest",
+  postProfile: "", dailyFolder: "Daily", openOnStart: false, refreshMin: 10,
+  mailCc: "", mailAccount: "", mailSignature: "",
+  bibFile: "", cslFile: "", citeStyle: "apa", pdfKeys: {},
+  logFiles: "", projectsDir: "", templateFolder: "", reviewFolder: LANG === "de" ? "Wochenrückblick" : "Weekly review", taskList: "",
+};
+
+// <templates>
+const BUILTIN_TEMPLATES = {
+ "de": {
+  "Besprechung": "---\ntitle: \"{{title}}\"\ndate: {{date}}\nstatus: Entwurf\ntags: [besprechung]\n---\n\n**Teilnehmende:** \n**Tagesordnung:**\n1. \n\n## Notizen\n\n\n## Beschlüsse\n- \n\n## Aufgaben\n- [ ] Wer: Was (bis wann)\n",
+  "Interview": "---\ntitle: \"{{title}}\"\nversion: 0.1\nstand: {{date}}\nstatus: Arbeitstitel\ntags: [interview]\n---\n\n**Für:** \n**Thema:** \n**Interviewpartner:** \n\n## Frage 1\n\n\n## Frage 2\n\n\n## Offen / prüfen\n- \n",
+  "Literaturnotiz": "---\ntitle: \"{{title}}\"\ncitekey: \ndate: {{date}}\ntags: [literatur]\n---\n\n**Quelle:** (mit „Studium: Literaturangabe einfügen“ einsetzen)\n\n## Kernaussagen\n- \n\n## Zitate\n> \n\n## Eigene Gedanken\n\n\n## Verwenden in\n- \n",
+  "Projekt": "---\ntitle: \"{{title}}\"\nversion: 0.1\nstand: {{date}}\nstatus: Arbeitstitel\ntags: [projekt]\n---\n\n## Ziel\n\n\n## Stand\n- \n\n## Nächste Schritte\n- [ ] \n\n## Quellen / Links\n- \n\n## Offen / Entscheidungen\n- \n"
+ },
+ "en": {
+  "Literature note": "---\ntitle: \"{{title}}\"\ncitekey: \ndate: {{date}}\ntags: [literature]\n---\n\n**Source:** (insert with “Study: insert full reference”)\n\n## Key ideas\n- \n\n## Quotes\n> \n\n## My thoughts\n\n\n## Use in\n- \n",
+  "Meeting": "---\ntitle: \"{{title}}\"\ndate: {{date}}\nstatus: draft\ntags: [meeting]\n---\n\n**Participants:** \n**Agenda:**\n1. \n\n## Notes\n\n\n## Decisions\n- \n\n## Tasks\n- [ ] Who: What (by when)\n",
+  "Project": "---\ntitle: \"{{title}}\"\nversion: 0.1\nupdated: {{date}}\nstatus: draft\ntags: [project]\n---\n\n## Goal\n\n\n## Status\n- \n\n## Next steps\n- [ ] \n\n## Sources / links\n- \n\n## Open questions / decisions\n- \n"
+ }
+};
+// </templates>
+
+// ---------- helpers ----------
+const which = cmd => BIN_DIRS.some(d => fs.existsSync(path.join(d, cmd)));
+function run(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const c = execFile(cmd, args, { env: ENV, timeout: 60000, maxBuffer: 20 << 20 }, (err, out, errOut) =>
+      err ? reject(new Error((errOut || out || err.message).trim().split("\n").slice(-2).join(" "))) : resolve(out));
+    c.stdin && c.stdin.end();
+  });
+}
+const pad = n => String(n).padStart(2, "0");
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hm = s => { const d = new Date(s); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const dm = s => { const d = new Date(s); return LANG === "de" ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.` : `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`; };
+const dmy = d => LANG === "de" ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}` : ymd(d);
+const stripFm = t => t.replace(/^---\n[\s\S]*?\n---\n?/, "");
+const words = t => (stripFm(t).replace(/```[\s\S]*?```/g, " ").match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
+const expand = p => (p || "").trim().replace(/^~/, HOME);
+
+// ---------- data sources (each optional: missing CLI → section hidden) ----------
+const SOURCES = {
+  t: { cli: "taskctl", load: async () => JSON.parse(await run("taskctl", ["today", "--json"])).data || [] },
+  e: { cli: "calctl", load: async (s, now) => (JSON.parse(await run("calctl", ["list", "--from", ymd(now), "--to", ymd(new Date(now.getTime() + 864e5)), "--format", "json"])).data || [])
+    .sort((a, b) => a.start_time.localeCompare(b.start_time)) },
+  m: { cli: "mailctl", load: async () => JSON.parse(await run("mailctl", ["inbox", "--unread", "--count", "50", "--json"])) || [] },
+  p: { cli: "postctl", load: async s => {
+    const args = [...(s.postProfile ? ["--profile", s.postProfile] : []), "list", "--status", "scheduled", "--format", "json"], until = Date.now() + 7 * 864e5;
+    return (JSON.parse(await run("postctl", args)).posts || []).filter(p => p.scheduled_at && Date.parse(p.scheduled_at) <= until)
+      .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
+  } },
+};
+async function gather(s) {
+  const now = new Date(), d = { now };
+  await Promise.all(Object.entries(SOURCES).map(async ([k, src]) => {
+    if (!which(src.cli)) { d[k] = null; return; }
+    try { d[k] = { status: "fulfilled", value: await src.load(s, now) }; } catch (e) { d[k] = { status: "rejected", reason: e }; }
+  }));
+  return d;
+}
+const ok = r => r && r.status === "fulfilled";
+
+function dailyMarkdown(d) {
+  const day = d.now.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const today = ymd(d.now), L = ["---", `date: ${today}`, "tags: [daily]", "---", `# ${day}`, ""];
+  if (d.e) { L.push(`## ${T.secEvents}`);
+    if (ok(d.e)) { const ev = d.e.value.filter(x => x.start_time.startsWith(today));
+      L.push(...(ev.length ? ev.map(x => `- ${x.all_day ? T.allDay : `${hm(x.start_time)}–${hm(x.end_time)}`} ${x.title}${x.location ? ` (${x.location})` : ""}`) : [`- ${T.none}`])); }
+    else L.push(`- (${T.unreachable})`); L.push(""); }
+  if (d.t) { L.push(`## ${T.secTasks}`);
+    if (ok(d.t)) L.push(...(d.t.value.length ? d.t.value.map(x => `- [ ] ${x.title}${x.due_date ? ` (${T.due(dm(x.due_date))})` : ""}`) : [`- ${T.none}`]));
+    else L.push(`- (${T.unreachable})`); L.push(""); }
+  if (d.p && ok(d.p)) { const ps = d.p.value.filter(x => x.scheduled_at.startsWith(today));
+    L.push(`## ${T.secPosts}`, ...(ps.length ? ps.map(x => `- ${hm(x.scheduled_at)} ${x.platform}: ${x.title || x.id}`) : [`- ${T.none}`]), ""); }
+  if (d.m) L.push(`## ${T.secMail}`, ok(d.m) ? `- ${T.unread(d.m.value.length)}` : `- (${T.unreachable})`, "");
+  L.push(`## ${T.secNotes}`, "", "");
+  return L.join("\n");
+}
+
+// ---------- project log + weekly review ----------
+function logFiles(s) {
+  const list = s.logFiles.split("\n").map(expand).filter(Boolean), pd = expand(s.projectsDir);
+  if (pd && fs.existsSync(pd)) for (const d of fs.readdirSync(pd)) { const f = path.join(pd, d, "stage.md"); if (fs.existsSync(f)) list.push(f); }
+  return [...new Set(list)].filter(f => fs.existsSync(f));
+}
+const logLabel = f => f.replace(HOME + "/", "~/");
+function appendLog(file, text, d = new Date()) {
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/\n*$/, "\n") + `- ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}: ${text.trim()}\n`);
+}
+function logWeek(files, days = 7, now = new Date()) {
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1), out = [];
+  for (const f of files) for (const line of fs.readFileSync(f, "utf8").split("\n")) {
+    const m = line.match(/^- (\d{2})\.(\d{2})\.(\d{4})|^- (\d{4})-(\d{2})-(\d{2})/); if (!m) continue;
+    const d = m[1] ? new Date(+m[3], +m[2] - 1, +m[1]) : new Date(+m[4], +m[5] - 1, +m[6]);
+    if (d >= from && d <= now) out.push({ file: logLabel(f), date: d, line: line.slice(2) });
+  }
+  return out.sort((a, b) => a.date - b.date);
+}
+function isoWeek(d) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day);
+  return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7); }
+const openTasks = md => [...md.matchAll(/^\s*- \[ \] (.+)$/gm)].map(m => m[1].trim());
+
+// ---------- local AI ----------
+const PROMPTS = {
+  summary: { name: { en: "AI: Summarise (bullet points)", de: "KI: Zusammenfassen (Stichpunkte)" },
+    p: "Summarise the following text in 3 to 6 bullet points, in the same language as the text. Output only the Markdown list, no introduction. Do not add anything that is not in the text." },
+  simple: { name: { en: "AI: Rewrite in plain language", de: "KI: In Einfache Sprache umschreiben" },
+    p: "Rewrite the following text in plain language (CEFR level A2), in the same language as the text: short sentences, one idea per sentence, avoid or briefly explain jargon, keep facts, numbers and names unchanged, add nothing. Output only the rewritten text." },
+  mail: { name: { en: "AI: Email draft from note", de: "KI: Mail-Entwurf aus Notiz" },
+    p: "Write a friendly, concise email based on the following note, in the same language as the note. First line exactly: 'Subject: …' (in German notes: 'Betreff: …'). Then an empty line and the body. Do not invent facts, dates or commitments." },
+};
+async function ollama(s, prompt, text) {
+  const r = await requestUrl({ url: `${s.ollamaUrl}/api/generate`, method: "POST", contentType: "application/json", throw: false,
+    body: JSON.stringify({ model: s.model, prompt: `${prompt}\n\n---\n${text}`, stream: false, options: { temperature: 0.3 } }) });
+  if (r.status !== 200) throw new Error(`Ollama ${r.status}: ${r.text.slice(0, 200)}`);
+  return r.json.response.trim().replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/, "$1").trim();
+}
+
+// ---------- study: citations, references, source check ----------
+// ein Wort (Bindestrich erlaubt), davor nur Namenszusätze – sonst würde „Wie Vahs (2020)“ als Name „Wie Vahs“ gelesen
+const NAME = "(?:(?:von|van|de|der|den|du|da|di|le|la|ten|ter) )?[A-ZÄÖÜ][\\p{L}'’-]+";
+const YEAR = "(?:19|20)\\d\\d[a-z]?|o\\. ?J\\.|n\\.d\\.";
+const ETAL = "(?:et al\\.|u\\. ?a\\.)", AND = "(?:&|und|and)";
+const norm = s => s.normalize("NFC").toLowerCase();
+function inTextCitations(text) {
+  const out = new Set(), add = (n, y) => out.add(`${norm(n)}|${y.replace(/\s/g, "")}`), body = text.replace(/<!--[\s\S]*?-->/g, "");
+  for (const m of body.matchAll(new RegExp(`\\(([^()]*?(?:${YEAR})[^()]*)\\)`, "gu")))
+    for (const part of m[1].split(";")) { const mm = part.match(new RegExp(`(${NAME})(?:,? ${ETAL}|,? ${AND} ${NAME})?,? (${YEAR})`, "u")); if (mm) add(mm[1], mm[2]); }
+  for (const m of body.matchAll(new RegExp(`(${NAME})(?: ${ETAL}| ${AND} ${NAME})? \\((${YEAR})`, "gu"))) add(m[1], m[2]);
+  return out;
+}
+function referenceEntries(text) {
+  const out = new Map();
+  for (const line of text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
+    const m = line.match(new RegExp(`^\\s*(?:[-*] )?(${NAME}), [\\s\\S]*?\\((${YEAR})[^)]*\\)`, "u"));
+    if (m) out.set(`${norm(m[1])}|${m[2].replace(/\s/g, "")}`, line.trim().slice(0, 140));
+  }
+  return out;
+}
+function checkSources(bodyText, refText) {
+  const cited = inTextCitations(bodyText), refs = referenceEntries(refText);
+  return { cited, refs, missing: [...cited].filter(k => !refs.has(k)).sort(), uncited: [...refs.keys()].filter(k => !cited.has(k)).sort() };
+}
+const cslYear = i => i.issued?.["date-parts"]?.[0]?.[0] || i.issued?.literal || (LANG === "de" ? "o. J." : "n.d.");
+const cslAuthors = i => (i.author || i.editor || []).map(a => a.family || a.literal || "").filter(Boolean);
+function apaShort(i) {
+  const a = cslAuthors(i), y = cslYear(i);
+  const n = a.length === 0 ? (i.title || "Anon.").split(" ").slice(0, 3).join(" ") : a.length === 1 ? a[0] : a.length === 2 ? `${a[0]} & ${a[1]}` : `${a[0]} et al.`;
+  return { n, y };
+}
+function citation(s, item, page) {
+  const pg = page ? `, ${LANG === "de" ? "S." : "p."} ${page}` : "";
+  if (s.citeStyle === "pandoc") return `[@${item.id}${pg}]`;
+  const { n, y } = apaShort(item); return `(${n}, ${y}${pg})`;
+}
+async function loadLibrary(s) {
+  try {
+    const r = await requestUrl({ url: "http://127.0.0.1:23119/better-bibtex/json-rpc", method: "POST", contentType: "application/json", throw: false,
+      body: JSON.stringify({ jsonrpc: "2.0", method: "item.search", params: [""], id: 1 }) });
+    if (r.status === 200 && Array.isArray(r.json?.result) && r.json.result.length)
+      return { source: "Zotero", items: r.json.result.map(i => ({ ...i, id: i.citekey || i.citationKey || i.id })) };
+  } catch (e) { /* Zotero not running */ }
+  const f = expand(s.bibFile);
+  if (!f || !fs.existsSync(f)) throw new Error(T.noLib(s.bibFile));
+  return { source: path.basename(f), items: JSON.parse(fs.readFileSync(f, "utf8")) };
+}
+async function fullReference(s, item) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mc-cite-"));
+  try {
+    fs.writeFileSync(path.join(dir, "b.json"), JSON.stringify([item]));
+    fs.writeFileSync(path.join(dir, "n.md"), `---\nnocite: '@${item.id}'\nlang: ${LANG === "de" ? "de-AT" : "en-US"}\n---\n`);
+    const args = [path.join(dir, "n.md"), "--citeproc", "--bibliography", path.join(dir, "b.json"), "-t", "markdown-citations", "--wrap=none"];
+    if (expand(s.cslFile)) args.push("--csl", expand(s.cslFile));
+    return (await run("pandoc", args)).replace(/^:::.*$/gm, "").replace(/\\\n/g, "").trim();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+async function expandNote(app, file, depth = 0) {
+  let t = await app.vault.cachedRead(file);
+  if (depth > 3) return t;
+  for (const m of [...t.matchAll(/!\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/g)]) {
+    const f = app.metadataCache.getFirstLinkpathDest(m[1], file.path);
+    if (f && f.extension === "md") t = t.replace(m[0], await expandNote(app, f, depth + 1));
+  }
+  return t;
+}
+
+// ---------- UI ----------
+class Dashboard extends ItemView {
+  constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
+  getViewType() { return VIEW; } getDisplayText() { return "missionctl"; } getIcon() { return "terminal-square"; }
+  async onOpen() { this.render(null); this.registerInterval(window.setInterval(() => this.refresh(), Math.max(1, this.plugin.settings.refreshMin) * 60000)); this.refresh(); }
+  async refresh() { this.render(null); this.render(await gather(this.plugin.settings)); }
+  section(root, title, r) {
+    const s = root.createDiv({ cls: "mc-section" }), h = s.createDiv({ cls: "mc-head" }); h.createSpan({ text: title });
+    if (ok(r)) h.createSpan({ cls: "mc-count", text: String(r.value.length) });
+    const ul = s.createEl("ul"); if (r && !ok(r)) ul.createEl("li", { cls: "mc-err", text: `${T.unreachable}: ${r.reason?.message || r.reason}` });
+    return ul;
+  }
+  item(ul, left, text, cls) { const li = ul.createEl("li", { cls }); li.createSpan({ cls: "mc-time", text: left }); li.createSpan({ text }); return li; }
+  render(d) {
+    const el = this.contentEl; el.empty(); el.addClass("mc-dash");
+    if (!d) { el.createDiv({ cls: "mc-title", text: `> missionctl  ·  ${T.loading}` }); return; }
+    const top = el.createDiv({ cls: "mc-title" });
+    top.createSpan({ text: `> missionctl  ·  ${d.now.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long" })}  ·  ${hm(d.now)}` });
+    top.createEl("button", { cls: "mc-btn", text: T.refresh }).onclick = () => this.refresh();
+    top.createEl("button", { cls: "mc-btn", text: T.daily }).onclick = () => this.plugin.daily();
+    const today = ymd(d.now);
+    if (d.e) { const ul = this.section(el, T.events, d.e); if (ok(d.e)) { if (!d.e.value.length) ul.createEl("li", { cls: "mc-dim", text: T.none });
+      for (const x of d.e.value) this.item(ul, `${x.start_time.startsWith(today) ? T.today : T.tomorrow} ${x.all_day ? T.allDay : hm(x.start_time)}`, x.title); } }
+    if (d.t) { const ul = this.section(el, T.tasks, d.t); if (ok(d.t)) { if (!d.t.value.length) ul.createEl("li", { cls: "mc-dim", text: T.nothingDue });
+      for (const x of d.t.value) this.item(ul, x.due_date ? dm(x.due_date) : "–", x.title, x.due_date && x.due_date.slice(0, 10) < today ? "mc-late" : ""); } }
+    if (d.m) { const ul = this.section(el, T.mails, d.m); if (ok(d.m)) for (const x of d.m.value.slice(0, 8)) {
+      const li = this.item(ul, x.account || "", `${(x.from || "").replace(/<.*>/, "").trim()} – ${x.subject}`);
+      if (which("taskctl")) { const b = li.createEl("button", { cls: "mc-btn mc-mini", text: T.toTask }); b.onclick = () => this.plugin.mailToTask(x, b); } } }
+    if (d.p) { const ul = this.section(el, T.posts, d.p); if (ok(d.p)) { const by = {}; for (const x of d.p.value) (by[x.scheduled_at.slice(0, 10)] ||= []).push(x);
+      for (const [day, xs] of Object.entries(by)) this.item(ul, dm(day), `${xs.length}: ${[...new Set(xs.map(x => x.title || x.id))].slice(0, 3).join(" · ")}${xs.length > 3 ? " …" : ""}`); } }
+    if (!d.e && !d.t && !d.m && !d.p) el.createDiv({ cls: "mc-dim", text: "No missionctl CLIs found in ~/.local/bin or Homebrew — see https://missionctl.sh" });
+  }
+}
+class ListModal extends SuggestModal {
+  constructor(app, list, onPick, ph) { super(app); Object.assign(this, { list, onPick }); this.setPlaceholder(ph || ""); }
+  getSuggestions(q) { return this.list.filter(t => t.name.toLowerCase().includes(q.toLowerCase())); }
+  renderSuggestion(t, el) { el.setText(t.name); } onChooseSuggestion(t) { this.onPick(t); }
+}
+class LibraryModal extends SuggestModal {
+  constructor(app, lib, onPick, guess) { super(app); Object.assign(this, { lib, onPick, guess }); this.setPlaceholder(T.searchSrc(lib.source, lib.items.length)); }
+  getSuggestions(q) {
+    const w = norm(q).split(/\s+/).filter(Boolean), hay = i => norm(`${cslAuthors(i).join(" ")} ${cslYear(i)} ${i.title || ""} ${i.id}`);
+    const res = this.lib.items.filter(i => w.every(x => hay(i).includes(x)));
+    if (this.guess) res.sort((a, b) => (b.id === this.guess) - (a.id === this.guess));
+    return res.slice(0, 60);
+  }
+  renderSuggestion(i, el) { const { n, y } = apaShort(i); el.createDiv({ text: `${n} (${y})` }); el.createEl("small", { text: `${i.title || ""}  ·  @${i.id}`, cls: "mc-dim" }); }
+  onChooseSuggestion(i) { this.onPick(i); }
+}
+class PromptModal extends Modal {
+  constructor(app, title, value, onOk) { super(app); Object.assign(this, { title, value, onOk }); }
+  onOpen() {
+    this.titleEl.setText(this.title); let v = this.value; const done = () => { this.close(); this.onOk(v.trim()); };
+    new Setting(this.contentEl).addText(t => { t.setValue(v).onChange(x => v = x); t.inputEl.focus(); t.inputEl.addEventListener("keydown", e => { if (e.key === "Enter") done(); }); });
+    new Setting(this.contentEl).addButton(b => b.setCta().setButtonText(T.ok_).onClick(done));
+  }
+  onClose() { this.contentEl.empty(); }
+}
+class ConfirmModal extends Modal {
+  constructor(app, title, items, onOk) { super(app); Object.assign(this, { title, items, onOk }); }
+  onOpen() {
+    this.titleEl.setText(this.title); const chosen = new Set(this.items.map((_, i) => i));
+    this.items.forEach((it, i) => new Setting(this.contentEl).setName(it.label).addToggle(t => t.setValue(true).onChange(v => v ? chosen.add(i) : chosen.delete(i))));
+    new Setting(this.contentEl).addButton(b => b.setCta().setButtonText(T.create).onClick(() => { this.close(); this.onOk(this.items.filter((_, i) => chosen.has(i))); }));
+  }
+  onClose() { this.contentEl.empty(); }
+}
+class ReportModal extends Modal {
+  constructor(app, title, md, src) { super(app); Object.assign(this, { title, md, src }); }
+  onOpen() {
+    this.titleEl.setText(this.title); this.comp = new Component(); this.comp.load();
+    MarkdownRenderer.render(this.app, this.md, this.contentEl.createDiv(), this.src, this.comp);
+    new Setting(this.contentEl).addButton(b => b.setButtonText(T.copy).onClick(() => { navigator.clipboard.writeText(this.md); new Notice(T.copied); }));
+  }
+  onClose() { this.comp?.unload(); this.contentEl.empty(); }
+}
+class ResultModal extends Modal {
+  constructor(app, plugin, kind, text, editor) { super(app); Object.assign(this, { plugin, kind, text, editor }); }
+  onOpen() {
+    const { contentEl } = this, s = this.plugin.settings; this.titleEl.setText(`${PROMPTS[this.kind].name[LANG]}  ·  ${s.model}`);
+    const ta = contentEl.createEl("textarea", { cls: "mc-result" }); ta.value = this.text; ta.rows = 16;
+    const row = new Setting(contentEl);
+    if (this.editor) {
+      row.addButton(b => b.setButtonText(T.insertBelow).onClick(() => { const ed = this.editor, pos = ed.getCursor("to");
+        ed.replaceRange(`\n\n${ta.value}\n`, { line: pos.line, ch: ed.getLine(pos.line).length }); this.close(); }));
+      if (this.kind === "simple") row.addButton(b => b.setButtonText(T.replaceSel).onClick(() => {
+        if (this.editor.somethingSelected()) this.editor.replaceSelection(ta.value); else new Notice(T.noSel); this.close(); }));
+    }
+    row.addButton(b => b.setButtonText(T.copy).onClick(() => { navigator.clipboard.writeText(ta.value); new Notice(T.copied); }));
+    if (this.kind === "mail" && which("mailctl")) {
+      let to = "", cc = s.mailCc, acct = s.mailAccount;
+      new Setting(contentEl).setName(T.to).addText(t => t.setPlaceholder("name@example.com").onChange(v => to = v));
+      new Setting(contentEl).setName(T.cc).addText(t => t.setValue(cc).onChange(v => cc = v));
+      new Setting(contentEl).setName(T.account).addText(t => t.setValue(acct).onChange(v => acct = v));
+      new Setting(contentEl).addButton(b => b.setCta().setButtonText(T.saveDraft).onClick(async () => {
+        const m = ta.value.match(/^(?:Subject|Betreff):\s*(.+)\n+([\s\S]*)$/);
+        if (!m || !to.trim()) return new Notice(T.needSubject);
+        const list = v => `[${v.split(/[,;]\s*/).filter(Boolean).join(", ")}]`, body = m[2].trim() + (s.mailSignature ? `\n\n${s.mailSignature}` : "");
+        const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mc-mail-")), "mail.md");
+        fs.writeFileSync(f, `---\nto: ${list(to)}\n${cc.trim() ? `cc: ${list(cc)}\n` : ""}${acct.trim() ? `account: ${acct}\n` : ""}subject: ${JSON.stringify(m[1].trim())}\n---\n${body}\n`);
+        try { await run("mailctl", ["draft", f]); new Notice(T.draftSaved); this.close(); }
+        catch (e) { new Notice(`mailctl: ${e.message}`, 10000); }
+        finally { fs.rmSync(path.dirname(f), { recursive: true, force: true }); }
+      }));
+    }
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+// ---------- plugin ----------
+module.exports = class Missionctl extends Plugin {
+  async onload() {
+    this.settings = Object.assign({}, DEFAULTS, await this.loadData());
+    this.registerView(VIEW, leaf => new Dashboard(leaf, this));
+    this.addRibbonIcon("terminal-square", "missionctl", () => this.openDashboard());
+    const cmd = (id, en, de, o) => this.addCommand({ id, name: LANG === "de" ? de : en, ...o });
+    cmd("dashboard", "Open dashboard", "Dashboard öffnen", { callback: () => this.openDashboard() });
+    cmd("daily", "Daily note (events, tasks, posts, mail)", "Tagesnotiz (Termine, Aufgaben, Posts, Mails)", { callback: () => this.daily() });
+    cmd("template", "New note from template", "Neue Notiz aus Vorlage", { callback: () => this.fromTemplate() });
+    cmd("log", "Add project log entry", "Projekt-Log eintragen", { callback: () => this.logEntry() });
+    cmd("review", "Weekly review", "Wochenrückblick", { callback: () => this.weekReview() });
+    cmd("tasks-out", "Send open tasks of this note to Reminders", "Offene Aufgaben dieser Notiz an Erinnerungen", { editorCallback: (ed, view) => this.tasksOut(view) });
+    cmd("cite", "Study: insert citation", "Studium: Zitat einfügen", { editorCallback: ed => this.cite(ed) });
+    cmd("cite-pdf", "Study: quote from PDF selection", "Studium: Zitat aus PDF-Markierung übernehmen", { callback: () => this.citeFromPdf() });
+    cmd("reference", "Study: insert full reference", "Studium: Literaturangabe einfügen", { editorCallback: ed => this.reference(ed) });
+    cmd("check", "Study: source check (text ↔ references)", "Studium: Quellen-Check (Text ↔ Literaturverzeichnis)", { callback: () => this.sourceCheck() });
+    for (const [k, v] of Object.entries(PROMPTS)) this.addCommand({ id: `ai-${k}`, name: v.name[LANG], editorCallback: ed => this.ai(k, ed) });
+    this.registerEvent(this.app.workspace.on("active-leaf-change", l => { if (l?.view instanceof MarkdownView) this.lastMd = l.view; }));
+    this.status = this.addStatusBarItem(); this.status.addClass("mc-status");
+    const upd = () => this.updateStatus();
+    this.registerEvent(this.app.workspace.on("active-leaf-change", upd));
+    this.registerEvent(this.app.workspace.on("editor-change", () => { clearTimeout(this._t); this._t = setTimeout(upd, 400); }));
+    this.registerEvent(this.app.metadataCache.on("changed", upd));
+    this.addSettingTab(new Settings(this.app, this));
+    this.app.workspace.onLayoutReady(() => { upd(); if (this.settings.openOnStart) this.openDashboard(); });
+  }
+  save() { return this.saveData(this.settings); }
+
+  async openDashboard() {
+    const ex = this.app.workspace.getLeavesOfType(VIEW)[0], leaf = ex || this.app.workspace.getLeaf(true);
+    if (!ex) await leaf.setViewState({ type: VIEW, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+  async daily() {
+    const folder = this.settings.dailyFolder.replace(/\/$/, ""), p = `${folder}/${ymd(new Date())}.md`;
+    let f = this.app.vault.getAbstractFileByPath(p);
+    const marker = `## ${T.secNotes}`;
+    if (f && !(await this.app.vault.read(f)).includes(`## ${T.secTasks}`) && !(await this.app.vault.read(f)).includes(`## ${T.secEvents}`)) {
+      const old = await this.app.vault.read(f), notes = old.split(marker)[1] || `\n${stripFm(old)}`;
+      await this.app.vault.modify(f, dailyMarkdown(await gather(this.settings)).replace(new RegExp(`${marker}\\n[\\s\\S]*$`), marker + notes));
+    }
+    if (!f) {
+      const n = new Notice(T.building, 0), md = dailyMarkdown(await gather(this.settings)); n.hide();
+      if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
+      f = await this.app.vault.create(p, md);
+    }
+    this.app.workspace.getLeaf(false).openFile(f);
+  }
+  templates() {
+    // eingebaute Vorlagen (Sprache von Obsidian) + eigene aus dem Vault-Ordner
+    const own = this.settings.templateFolder ? this.app.vault.getMarkdownFiles().filter(f => f.path.startsWith(this.settings.templateFolder.replace(/\/$/, "") + "/"))
+      .map(f => ({ name: f.basename, read: () => this.app.vault.cachedRead(f) })) : [];
+    const built = Object.entries(BUILTIN_TEMPLATES[LANG] || BUILTIN_TEMPLATES.en).map(([name, body]) => ({ name, read: async () => body }));
+    return [...own, ...built.filter(b => !own.some(o => o.name === b.name))];
+  }
+  fromTemplate() {
+    new ListModal(this.app, this.templates(), async t => {
+      const today = ymd(new Date()), active = this.app.workspace.getActiveFile(), folder = active ? active.parent.path : "";
+      const pre = folder && folder !== "/" ? folder + "/" : ""; let p = `${pre}${t.name} ${today}.md`, i = 2;
+      while (this.app.vault.getAbstractFileByPath(p)) p = `${pre}${t.name} ${today} (${i++}).md`;
+      const body = (await t.read()).replaceAll("{{date}}", today).replaceAll("{{title}}", t.name);
+      this.app.workspace.getLeaf(false).openFile(await this.app.vault.create(p, body));
+    }, T.pickTemplate).open();
+  }
+  async mailToTask(m, btn) {
+    const from = (m.from || "").replace(/<.*>/, "").trim();
+    const args = ["add", `Mail: ${m.subject}`.slice(0, 200), "--notes", `${from} (${m.account || ""}), ${new Date(m.date).toLocaleString(loc)}\n${m.subject}`];
+    if (m.id && m.id.includes("@")) args.push("--url", `message://%3c${encodeURIComponent(m.id)}%3e`);
+    if (this.settings.taskList) args.push("--list", this.settings.taskList);
+    try { await run("taskctl", args); btn.setText(T.taskDone); btn.disabled = true; new Notice(T.taskCreated); } catch (e) { new Notice(`taskctl: ${e.message}`, 10000); }
+  }
+  async tasksOut(view) {
+    const tasks = openTasks(view.editor.getValue()); if (!tasks.length) return new Notice(T.noTasks);
+    if (!which("taskctl")) return new Notice("taskctl not found — https://missionctl.sh");
+    new ConfirmModal(this.app, T.tasksOut(tasks.length), tasks.map(t => ({ label: t })), async pick => {
+      let n = 0; for (const t of pick) { const a = ["add", t.label, "--notes", `Obsidian: ${view.file.path}`]; if (this.settings.taskList) a.push("--list", this.settings.taskList);
+        try { await run("taskctl", a); n++; } catch (e) { new Notice(`taskctl: ${e.message}`, 8000); } }
+      new Notice(T.tasksCreated(n));
+    }).open();
+  }
+  logEntry() {
+    const files = logFiles(this.settings).map(f => ({ name: logLabel(f), file: f }));
+    if (!files.length) return new Notice(LANG === "de" ? "Keine Log-Dateien – in den Einstellungen eintragen." : "No log files — add them in the settings.");
+    new ListModal(this.app, files, t => new PromptModal(this.app, T.logPrompt(t.name, dmy(new Date())), "", txt => {
+      if (txt) { appendLog(t.file, txt); new Notice(T.logged(t.name)); } }).open(), T.logPick).open();
+  }
+  async weekReview() {
+    const now = new Date(), kw = isoWeek(now), lines = logWeek(logFiles(this.settings), 7, now), dailies = [];
+    for (let i = 6; i >= 0; i--) { const f = this.app.vault.getAbstractFileByPath(`${this.settings.dailyFolder}/${ymd(new Date(now.getTime() - i * 864e5))}.md`);
+      if (f) dailies.push(`### ${f.basename}\n` + stripFm(await this.app.vault.cachedRead(f))); }
+    const by = {}; for (const l of lines) (by[l.file] ||= []).push(`- ${l.line}`);
+    const raw = Object.entries(by).map(([f, ls]) => `### ${f}\n${ls.join("\n")}`).join("\n\n");
+    let summary = T.reviewNone;
+    if (raw || dailies.length) { const n = new Notice(T.reviewWorking, 0);
+      try { summary = await ollama(this.settings, "Summarise this work week in at most 6 bullet points (done, open, next), in the language of the text. Only facts from the text. Output only the Markdown list.", `${raw}\n\n${dailies.join("\n\n")}`); }
+      catch (e) { summary = `_(${e.message})_`; } n.hide(); }
+    const from = new Date(now.getTime() - 6 * 864e5);
+    const md = `---\ndate: ${ymd(now)}\ntags: [review]\n---\n# ${T.reviewTitle(kw, dmy(from), dmy(now))}\n\n## ${T.reviewSummary}\n${summary}\n\n## ${T.reviewLog}\n${raw || T.reviewNone}\n\n## ${T.secNotes}\n\n`;
+    const folder = this.settings.reviewFolder, p = `${folder}/${now.getFullYear()}-W${pad(kw)}.md`;
+    if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
+    const ex = this.app.vault.getAbstractFileByPath(p), f = ex ? (await this.app.vault.modify(ex, md), ex) : await this.app.vault.create(p, md);
+    this.app.workspace.getLeaf(false).openFile(f);
+  }
+  async ai(kind, editor) {
+    const text = editor.somethingSelected() ? editor.getSelection() : stripFm(editor.getValue()); if (!text.trim()) return new Notice(T.noText);
+    const n = new Notice(T.aiWorking(this.settings.model), 0);
+    try { const out = await ollama(this.settings, PROMPTS[kind].p, text); n.hide(); new ResultModal(this.app, this, kind, out, editor).open(); }
+    catch (e) { n.hide(); new Notice(`${e.message}\n${T.aiFail}`, 12000); }
+  }
+  async library() { try { return await loadLibrary(this.settings); } catch (e) { new Notice(e.message, 10000); return null; } }
+  async cite(editor) {
+    const lib = await this.library(); if (!lib) return;
+    new LibraryModal(this.app, lib, item => new PromptModal(this.app, T.pages, "", page => editor.replaceSelection(citation(this.settings, item, page))).open()).open();
+  }
+  async reference(editor) {
+    const lib = await this.library(); if (!lib) return;
+    new LibraryModal(this.app, lib, async item => { try { editor.replaceSelection((await fullReference(this.settings, item)) + "\n"); }
+      catch (e) { new Notice(`pandoc/citeproc: ${e.message}`, 10000); } }).open();
+  }
+  async citeFromPdf() {
+    const sel = window.getSelection(), text = sel ? sel.toString().replace(/\s+/g, " ").trim() : "", pdf = this.app.workspace.getActiveFile();
+    if (!text || !pdf || pdf.extension !== "pdf") return new Notice(T.markPdf);
+    const page = sel.anchorNode?.parentElement?.closest("[data-page-number]")?.getAttribute("data-page-number") || "";
+    const target = this.lastMd; if (!target || !target.editor) return new Notice(T.noTarget);
+    const lib = await this.library(); if (!lib) return;
+    const q = LANG === "de" ? ["„", "“"] : ["“", "”"];
+    new LibraryModal(this.app, lib, item => new PromptModal(this.app, T.pdfPage, page, p => {
+      this.settings.pdfKeys[pdf.path] = item.id; this.save();
+      target.editor.replaceSelection(`${q[0]}${text}${q[1]} ${citation(this.settings, item, p)}`); new Notice(T.inserted(target.file?.basename));
+    }).open(), this.settings.pdfKeys[pdf.path]).open();
+  }
+  async sourceCheck() {
+    const file = this.app.workspace.getActiveFile(); if (!file || file.extension !== "md") return new Notice(T.openMain);
+    const all = await expandNote(this.app, file), i = all.search(/^#+ .*(Literaturverzeichnis|Literatur|References|Bibliography)\s*$/im);
+    if (i < 0) return new Notice(T.noRefs);
+    const r = checkSources(all.slice(0, i), all.slice(i)), li = xs => xs.length ? xs : [`- ${T.ok}`];
+    const md = [T.citedCount(r.cited.size, r.refs.size), "", `### ${T.missing} (${r.missing.length})`, ...li(r.missing.map(k => `- ${k.replace("|", ", ")}`)), "",
+      `### ${T.uncited} (${r.uncited.length})`, ...li(r.uncited.map(k => `- ${r.refs.get(k)}`)), "", `<small>${T.checkNote}</small>`].join("\n");
+    new ReportModal(this.app, T.checkTitle(file.basename), md, file.path).open();
+  }
+  updateStatus() {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView); if (!view || !view.file) return this.status.setText("");
+    const fm = this.app.metadataCache.getFileCache(view.file)?.frontmatter || {};
+    const parts = [T.words(words(view.editor.getValue()).toLocaleString(loc))];
+    if (fm.version !== undefined) parts.push(`v${fm.version}`);
+    const st = fm.stand || fm.updated; if (st) parts.push(T.st(String(st)));
+    if (fm.status) parts.push(String(fm.status));
+    this.status.setText(parts.join(" · "));
+  }
+};
+
+class Settings extends PluginSettingTab {
+  constructor(app, plugin) { super(app, plugin); this.plugin = plugin; }
+  display() {
+    const { containerEl } = this, s = this.plugin.settings, save = () => this.plugin.save(), de = LANG === "de"; containerEl.empty();
+    const text = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addText(t => t.setValue(String(s[key] ?? "")).onChange(v => { s[key] = v.trim(); save(); }));
+    const area = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addTextArea(t => { t.setValue(s[key]).onChange(v => { s[key] = v; save(); }); t.inputEl.rows = 4; t.inputEl.style.width = "100%"; });
+    const h = t => containerEl.createEl("h3", { text: t });
+    const found = ["taskctl", "calctl", "mailctl", "postctl"].map(c => `${c} ${which(c) ? "✓" : "–"}`).join(" · ");
+    containerEl.createEl("p", { cls: "setting-item-description", text: `${de ? "Gefundene Werkzeuge" : "Detected CLIs"}: ${found}` });
+    h("Dashboard");
+    new Setting(containerEl).setName(de ? "Beim Start öffnen" : "Open on startup").addToggle(t => t.setValue(s.openOnStart).onChange(v => { s.openOnStart = v; save(); }));
+    new Setting(containerEl).setName(de ? "Aktualisieren alle … Minuten" : "Refresh every … minutes").addText(t => t.setValue(String(s.refreshMin)).onChange(v => { s.refreshMin = Number(v) || 10; save(); }));
+    text(de ? "postctl-Profil" : "postctl profile", "postProfile", de ? "leer = Standardprofil" : "empty = default profile");
+    text(de ? "Ordner für Tagesnotizen" : "Daily notes folder", "dailyFolder");
+    text(de ? "Erinnerungen-Liste" : "Reminders list", "taskList", de ? "leer = Standardliste" : "empty = default list");
+    text(de ? "Eigener Vorlagen-Ordner" : "Own templates folder", "templateFolder", de ? "Ordner im Vault; ergänzt die eingebauten Vorlagen" : "folder in this vault; adds to the built-in templates");
+    h(de ? "Lokale KI (Ollama)" : "Local AI (Ollama)");
+    text(de ? "Modell" : "Model", "model", "e.g. mistral:latest");
+    text("Ollama URL", "ollamaUrl");
+    text(de ? "Mail-Entwurf: CC" : "Email draft: CC", "mailCc");
+    text(de ? "Mail-Entwurf: Konto (mailctl)" : "Email draft: account (mailctl)", "mailAccount");
+    area(de ? "Mail-Entwurf: Signatur" : "Email draft: signature", "mailSignature");
+    h(de ? "Studium" : "Study");
+    text(de ? "Bibliothek (CSL-JSON)" : "Library (CSL-JSON)", "bibFile", de ? "Better-BibTeX-Auto-Export; genutzt, wenn Zotero nicht läuft" : "Better BibTeX auto-export; used when Zotero is not running");
+    text(de ? "Zitierstil (CSL-Datei)" : "Citation style (CSL file)", "cslFile", de ? "z. B. apa.csl; leer = pandoc-Standard" : "e.g. apa.csl; empty = pandoc default");
+    new Setting(containerEl).setName(de ? "Zitatform" : "Citation form").addDropdown(d => d.addOption("apa", "(Author, Year)").addOption("pandoc", "[@key]")
+      .setValue(s.citeStyle).onChange(v => { s.citeStyle = v; save(); }));
+    h(de ? "Projekt-Log & Wochenrückblick" : "Project log & weekly review");
+    area(de ? "Log-Dateien" : "Log files", "logFiles", de ? "eine pro Zeile (z. B. stage.md, CHANGELOG.md); Einträge „- TT.MM.JJJJ: …“" : "one per line (e.g. stage.md); entries “- DD.MM.YYYY: …” or “- YYYY-MM-DD …”");
+    text(de ? "Projekte-Ordner" : "Projects folder", "projectsDir", de ? "jede stage.md darin wird automatisch genutzt" : "every stage.md inside is picked up automatically");
+    text(de ? "Ordner für Wochenrückblicke" : "Weekly review folder", "reviewFolder");
+  }
+}
+
+module.exports.__test = { words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+  citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };
