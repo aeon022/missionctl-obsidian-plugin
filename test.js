@@ -5,7 +5,7 @@ const load = Module._load;
 Module._load = function (r, ...a) {
   if (r !== "obsidian") return load.call(this, r, ...a);
   const C = class {}, requestUrl = async o => { const r = await fetch(o.url, { method: o.method, headers: { "Content-Type": o.contentType }, body: o.body }); const text = await r.text(); return { status: r.status, text, json: JSON.parse(text) }; };
-  return { Plugin: C, ItemView: C, Notice: C, Modal: C, Setting: C, PluginSettingTab: C, SuggestModal: C, MarkdownView: C, MarkdownRenderer: C, Component: C, requestUrl };
+  return { Plugin: C, ItemView: C, Notice: C, Modal: C, Setting: C, PluginSettingTab: C, SuggestModal: C, MarkdownView: C, MarkdownRenderer: C, Component: C, requestUrl, normalizePath: p => p.replace(/\/+/g, "/").replace(/\/$/, "") };
 };
 global.window = { localStorage: { getItem: () => "en" } };
 const t = require("./main.js").__test;

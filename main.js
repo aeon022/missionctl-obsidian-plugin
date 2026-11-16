@@ -2,7 +2,7 @@
 // weekly review, local AI (Ollama), study tools (Zotero / CSL-JSON, citations, source check), templates, status bar.
 // Everything runs locally: CLIs on this machine, Ollama and Zotero on localhost. No telemetry, no remote servers.
 const { Plugin, ItemView, Notice, Modal, Setting, PluginSettingTab, SuggestModal, MarkdownView, MarkdownRenderer, Component,
-  requestUrl } = require("obsidian");
+  requestUrl, normalizePath } = require("obsidian");
 const { execFile } = require("child_process");
 const fs = require("fs"), os = require("os"), path = require("path");
 
@@ -398,7 +398,7 @@ module.exports = class Missionctl extends Plugin {
     this.app.workspace.revealLeaf(leaf);
   }
   async daily() {
-    const folder = this.settings.dailyFolder.replace(/\/$/, ""), p = `${folder}/${ymd(new Date())}.md`;
+    const folder = normalizePath(this.settings.dailyFolder), p = normalizePath(`${folder}/${ymd(new Date())}.md`);
     let f = this.app.vault.getAbstractFileByPath(p);
     const marker = `## ${T.secNotes}`;
     if (f && !(await this.app.vault.read(f)).includes(`## ${T.secTasks}`) && !(await this.app.vault.read(f)).includes(`## ${T.secEvents}`)) {
@@ -462,7 +462,7 @@ module.exports = class Missionctl extends Plugin {
       catch (e) { summary = `_(${e.message})_`; } n.hide(); }
     const from = new Date(now.getTime() - 6 * 864e5);
     const md = `---\ndate: ${ymd(now)}\ntags: [review]\n---\n# ${T.reviewTitle(kw, dmy(from), dmy(now))}\n\n## ${T.reviewSummary}\n${summary}\n\n## ${T.reviewLog}\n${raw || T.reviewNone}\n\n## ${T.secNotes}\n\n`;
-    const folder = this.settings.reviewFolder, p = `${folder}/${now.getFullYear()}-W${pad(kw)}.md`;
+    const folder = normalizePath(this.settings.reviewFolder), p = normalizePath(`${folder}/${now.getFullYear()}-W${pad(kw)}.md`);
     if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
     const ex = this.app.vault.getAbstractFileByPath(p), f = ex ? (await this.app.vault.modify(ex, md), ex) : await this.app.vault.create(p, md);
     this.app.workspace.getLeaf(false).openFile(f);
@@ -521,7 +521,7 @@ class Settings extends PluginSettingTab {
     const { containerEl } = this, s = this.plugin.settings, save = () => this.plugin.save(), de = LANG === "de"; containerEl.empty();
     const text = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addText(t => t.setValue(String(s[key] ?? "")).onChange(v => { s[key] = v.trim(); save(); }));
     const area = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addTextArea(t => { t.setValue(s[key]).onChange(v => { s[key] = v; save(); }); t.inputEl.rows = 4; t.inputEl.style.width = "100%"; });
-    const h = t => containerEl.createEl("h3", { text: t });
+    const h = t => new Setting(containerEl).setName(t).setHeading();
     const found = ["taskctl", "calctl", "mailctl", "postctl"].map(c => `${c} ${which(c) ? "✓" : "–"}`).join(" · ");
     containerEl.createEl("p", { cls: "setting-item-description", text: `${de ? "Gefundene Werkzeuge" : "Detected CLIs"}: ${found}` });
     h("Dashboard");
