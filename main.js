@@ -227,8 +227,10 @@ async function loadLibrary(s) {
   try {
     const r = await requestUrl({ url: "http://127.0.0.1:23119/better-bibtex/json-rpc", method: "POST", contentType: "application/json", throw: false,
       body: JSON.stringify({ jsonrpc: "2.0", method: "item.search", params: [""], id: 1 }) });
-    if (r.status === 200 && Array.isArray(r.json?.result) && r.json.result.length)
-      return { source: "Zotero", items: r.json.result.map(i => ({ ...i, id: i.citekey || i.citationKey || i.id })) };
+    if (r.status === 200 && Array.isArray(r.json?.result) && r.json.result.length) { // Better BibTeX: Schlüssel steht in „citation-key“; Einträge ohne Schlüssel sind Anhänge/Exporte, keine Quellen
+        const items = r.json.result.map(i => ({ ...i, id: i["citation-key"] || i.citekey || i.citationKey })).filter(i => i.id);
+        if (items.length) return { source: "Zotero", items };
+      }
   } catch (e) { /* Zotero not running */ }
   const f = expand(s.bibFile);
   if (!f || !fs.existsSync(f)) throw new Error(T.noLib(s.bibFile));
@@ -237,8 +239,8 @@ async function loadLibrary(s) {
 async function fullReference(s, item) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mc-cite-"));
   try {
-    fs.writeFileSync(path.join(dir, "b.json"), JSON.stringify([item]));
-    fs.writeFileSync(path.join(dir, "n.md"), `---\nnocite: '@${item.id}'\nlang: ${LANG === "de" ? "de-AT" : "en-US"}\n---\n`);
+    fs.writeFileSync(path.join(dir, "b.json"), JSON.stringify([{ ...item, id: "ref" }])); // Schlüssel wie „…2020;2019;“ (unsauberes Jahr in Zotero) bricht nocite
+    fs.writeFileSync(path.join(dir, "n.md"), `---\nnocite: '@ref'\nlang: ${LANG === "de" ? "de-AT" : "en-US"}\n---\n`);
     const args = [path.join(dir, "n.md"), "--citeproc", "--bibliography", path.join(dir, "b.json"), "-t", "markdown-citations", "--wrap=none"];
     if (expand(s.cslFile)) args.push("--csl", expand(s.cslFile));
     return (await run("pandoc", args)).replace(/^:::.*$/gm, "").replace(/\\\n/g, "").trim();
