@@ -17,6 +17,8 @@ const body = "As Smith (2020) shows … (Jones & Lee, 2019; Brown et al., 2021).
 const refs = "# References\nBrown, A., Green, B., & White, C. (2021). Title. Publisher.\nJones, K., & Lee, M. (2019). Title.\nSmith, J. (2020). Title.\nUnused, X. (2018). Title.\n";
 const r = t.checkSources(body, refs);
 assert.deepStrictEqual(r.missing, ["doe|n.d.", "müller-stewens|2016"]); assert.deepStrictEqual(r.uncited, ["unused|2018"]);
+const corp = t.checkSources("Laut Musterinstitut (2025) und (World Health Organization, 2020).", "Musterinstitut. (2025). *Leitfaden*. Web.\nWorld Health Organization. (2020). *Report*.");
+assert.deepStrictEqual(corp.missing, []); assert.deepStrictEqual(corp.uncited, []);
 const item = { id: "smithTitle2020", type: "book", title: "A Title", author: [{ family: "Smith", given: "Jane" }], issued: { "date-parts": [[2020]] }, publisher: "Pub" };
 assert.strictEqual(t.citation({ citeStyle: "apa" }, item, "12"), "(Smith, 2020, p. 12)");
 assert.strictEqual(t.citation({ citeStyle: "pandoc" }, item, ""), "[@smithTitle2020]");

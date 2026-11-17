@@ -328,7 +328,9 @@ function inTextCitations(text) {
 function referenceEntries(text) {
   const out = new Map();
   for (const line of text.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
-    const m = line.match(new RegExp(`^\\s*(?:[-*] )?(${NAME}), [\\s\\S]*?\\((${YEAR})[^)]*\\)`, "u"));
+    // Person („Muster, M. (2023)“) oder Institution als Autor („Musterinstitut. (2025)“, letztes Wort zählt wie im Text)
+    const m = line.match(new RegExp(`^\\s*(?:[-*] )?(${NAME}), [\\s\\S]*?\\((${YEAR})[^)]*\\)`, "u"))
+      || line.match(new RegExp(`^\\s*(?:[-*] )?(?:[^,(]*? )?(${NAME})\\.\\s*\\((${YEAR})[^)]*\\)`, "u"));
     if (m) out.set(`${norm(m[1])}|${m[2].replace(/\s/g, "")}`, line.trim().slice(0, 140));
   }
   return out;
