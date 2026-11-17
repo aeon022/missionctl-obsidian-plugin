@@ -202,7 +202,7 @@ const aiLabel = s => { const p = aiProv(s); return p === "ollama" ? `${s.model},
 // Interviews, Transkripte, Protokolle: Personendaten – vor dem Senden an einen Server nachfragen
 function looksSensitive(text, file, app) {
   const where = `${file?.path || ""} ${(file && app?.metadataCache?.getFileCache(file)?.frontmatter?.tags) || ""}`;
-  if (/interview|transkript|transcript|protokoll|minutes|beratung|klient|patient/i.test(where)) return true;
+  if (/interview|transkript|transcript|protokoll|minutes|beratung|klient|patient|gutachten|beurteilung|betreuung|studierende|prüfung|pruefung|assessment|grading/i.test(where)) return true;
   return (text.match(/^\s*(?:\*\*)?(?:I|B\d*|IP\d*|Interviewer(?:in)?|Befragte[r]?|Interviewee|Sprecher(?:in)?\s*\d+|Speaker\s*\d+)(?:\*\*)?\s*:/gim) || []).length >= 3;
 }
 // Reine Request-Bauer (testbar ohne Netz)

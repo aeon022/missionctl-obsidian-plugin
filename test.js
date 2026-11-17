@@ -40,6 +40,7 @@ assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B"
   assert.strictEqual(t.aiParse("gemini", { choices: [{ message: { content: "Yo" } }] }), "Yo");
   assert(t.looksSensitive("I: Wie geht es?\nB: Gut.\nI: Und sonst?\nB: Auch.", null, null));
   assert(t.looksSensitive("kurz", { path: "Interviews/Mario.md" }, null));
+  assert(t.looksSensitive("kurz", { path: "04 Beurteilung/Gutachten Muster.md" }, null));
   assert(!t.looksSensitive("Ein normaler Absatz über Change Management.", { path: "01 Module/Kapitel.md" }, null)); }
 
 // relative library paths resolve against the vault folder
