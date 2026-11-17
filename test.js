@@ -22,6 +22,26 @@ assert.strictEqual(t.citation({ citeStyle: "apa" }, item, "12"), "(Smith, 2020, 
 assert.strictEqual(t.citation({ citeStyle: "pandoc" }, item, ""), "[@smithTitle2020]");
 assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B" }, { family: "C" }] }).n, "A et al.");
 
+// AI providers: request shapes (no network)
+{ const base = { ollamaUrl: "http://localhost:11434", model: "mistral:latest" };
+  assert.strictEqual(t.aiRequest({ ...base }, "P", "x").url, "http://localhost:11434/api/generate");
+  assert.throws(() => t.aiRequest({ ...base, aiProvider: "anthropic" }, "P", "x"), /Settings|Einstellungen/);
+  const a = t.aiRequest({ ...base, aiProvider: "anthropic", aiKeys: { anthropic: "k" } }, "P", "x");
+  assert.strictEqual(a.url, "https://api.anthropic.com/v1/messages"); assert.strictEqual(a.headers["x-api-key"], "k");
+  assert.strictEqual(a.body.model, "claude-opus-5-5"); assert.strictEqual(a.body.system, "P"); assert.strictEqual(a.body.fallbacks, "default");
+  assert.strictEqual(a.headers["anthropic-beta"], "server-side-fallback-2026-07-01");
+  const h = t.aiRequest({ ...base, aiProvider: "anthropic", aiKeys: { anthropic: "k" }, aiModels: { anthropic: "claude-haiku-5-5" } }, "P", "x");
+  assert.strictEqual(h.body.fallbacks, undefined, "no fallbacks for models without support");
+  const o = t.aiRequest({ ...base, aiProvider: "openrouter", aiKeys: { openrouter: "k" } }, "P", "x");
+  assert.strictEqual(o.url, "https://openrouter.ai/api/v1/chat/completions"); assert.strictEqual(o.headers.Authorization, "Bearer k"); assert.strictEqual(o.body.messages[0].role, "system");
+  assert.throws(() => t.aiRequest({ ...base, aiProvider: "openai", aiKeys: { openai: "k" } }, "P", "x"), /model|Modell/);
+  assert.strictEqual(t.aiParse("anthropic", { stop_reason: "end_turn", content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Hi" }] }), "Hi");
+  assert.throws(() => t.aiParse("anthropic", { stop_reason: "refusal", content: [] }), /declined|abgelehnt/);
+  assert.strictEqual(t.aiParse("gemini", { choices: [{ message: { content: "Yo" } }] }), "Yo");
+  assert(t.looksSensitive("I: Wie geht es?\nB: Gut.\nI: Und sonst?\nB: Auch.", null, null));
+  assert(t.looksSensitive("kurz", { path: "Interviews/Mario.md" }, null));
+  assert(!t.looksSensitive("Ein normaler Absatz über Change Management.", { path: "01 Module/Kapitel.md" }, null)); }
+
 // relative library paths resolve against the vault folder
 t.setVault("/v"); assert.strictEqual(t.expand("02 Literatur/b.json"), "/v/02 Literatur/b.json"); assert.strictEqual(t.expand("/abs/b.json"), "/abs/b.json"); assert.strictEqual(t.expand("~/x"), path.join(os.homedir(), "x")); t.setVault("");
 

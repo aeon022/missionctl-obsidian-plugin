@@ -1,7 +1,7 @@
 // missionctl for Obsidian — dashboard for the missionctl CLI suite, daily note, quick tasks, project log,
 // weekly review, local AI (Ollama), study tools (Zotero / CSL-JSON, citations, source check), templates, status bar.
-// Everything runs locally: CLIs on this machine, Ollama and Zotero on localhost. No telemetry, no remote servers.
-const { Plugin, ItemView, Notice, Modal, Setting, PluginSettingTab, SuggestModal, MarkdownView, MarkdownRenderer, Component,
+// Runs locally by default: CLIs on this machine, Ollama and Zotero on localhost. No telemetry. Optional cloud AI (OpenRouter, Claude, Gemini, OpenAI) only when chosen in settings.
+const { Plugin, ItemView, Notice, Modal, Setting, PluginSettingTab, SuggestModal, FuzzySuggestModal, MarkdownView, MarkdownRenderer, Component,
   requestUrl, normalizePath } = require("obsidian");
 const { execFile } = require("child_process");
 const fs = require("fs"), os = require("os"), path = require("path");
@@ -20,7 +20,7 @@ const STR = {
     taskDone: "✓ task", taskCreated: "Task created (Reminders).", dailyTitle: "Daily note",
     secEvents: "Events", secTasks: "Tasks (today and overdue)", secPosts: "Posts today", secMail: "Mail", secNotes: "Notes",
     unread: n => `${n} unread`, due: d => `due ${d}`, building: "Building daily note …",
-    aiWorking: m => `AI (${m}, local) is working …`, aiFail: "Is Ollama running? (ollama serve)", noText: "No text.",
+    aiWorking: m => `AI (${m}) is working …`, aiFail: "Is Ollama running? (ollama serve)", noText: "No text.",
     insertBelow: "Insert below selection", replaceSel: "Replace selection", copy: "Copy", copied: "Copied.", noSel: "No selection.",
     to: "To", cc: "CC", account: "Account (mailctl)", saveDraft: "Save as draft in Mail", needSubject: "Subject line and recipient required.",
     draftSaved: "Draft saved in Mail (not sent).", pickTemplate: "Choose a template …", desktopOnly: "Desktop only.",
@@ -44,7 +44,7 @@ const STR = {
     taskDone: "✓ Aufgabe", taskCreated: "Aufgabe angelegt (Erinnerungen).", dailyTitle: "Tagesnotiz",
     secEvents: "Termine", secTasks: "Aufgaben (heute und überfällig)", secPosts: "Posts heute", secMail: "Mails", secNotes: "Notizen",
     unread: n => `${n} ungelesen`, due: d => `fällig ${d}`, building: "Tagesnotiz wird gebaut …",
-    aiWorking: m => `KI (${m}, lokal) arbeitet …`, aiFail: "Läuft Ollama? (ollama serve)", noText: "Kein Text.",
+    aiWorking: m => `KI (${m}) arbeitet …`, aiFail: "Läuft Ollama? (ollama serve)", noText: "Kein Text.",
     insertBelow: "Unter Auswahl einfügen", replaceSel: "Auswahl ersetzen", copy: "Kopieren", copied: "Kopiert.", noSel: "Keine Auswahl.",
     to: "An", cc: "CC", account: "Konto (mailctl)", saveDraft: "Als Entwurf in Apple Mail", needSubject: "Betreff-Zeile und Empfänger nötig.",
     draftSaved: "Entwurf in Apple Mail gespeichert (nicht gesendet).", pickTemplate: "Vorlage wählen …", desktopOnly: "Nur in der Desktop-App.",
@@ -185,6 +185,131 @@ async function ollama(s, prompt, text) {
     body: JSON.stringify({ model: s.model, prompt: `${prompt}\n\n---\n${text}`, stream: false, options: { temperature: 0.3 } }) });
   if (r.status !== 200) throw new Error(`Ollama ${r.status}: ${r.text.slice(0, 200)}`);
   return r.json.response.trim().replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/, "$1").trim();
+}
+
+// ---------- KI-Anbieter: lokal (Ollama) oder Cloud (OpenRouter, Claude, Gemini, OpenAI) – Gerwin 17.11.2026 ----------
+// Ollama bleibt Standard. Cloud-Anbieter bekommen den Text auf ihre Server; Schlüssel liegen unverschlüsselt in data.json des Vaults.
+const AI = {
+  ollama:     { label: "Ollama (lokal)", cloud: false },
+  openrouter: { label: "OpenRouter (Claude, Gemini, GPT …)", cloud: true, base: "https://openrouter.ai/api/v1", model: "anthropic/claude-opus-5.5", keyUrl: "https://openrouter.ai/settings/keys" },
+  anthropic:  { label: "Claude (Anthropic)", cloud: true, model: "claude-opus-5-5", keyUrl: "https://platform.claude.com/settings/keys" },
+  gemini:     { label: "Gemini (Google)", cloud: true, base: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-flash-latest", keyUrl: "https://aistudio.google.com/apikey" },
+  openai:     { label: "OpenAI (ChatGPT)", cloud: true, base: "https://api.openai.com/v1", model: "", keyUrl: "https://platform.openai.com/api-keys" },
+};
+const aiProv = s => AI[s.aiProvider] ? s.aiProvider : "ollama";
+const aiModel = s => { const p = aiProv(s); return p === "ollama" ? s.model : ((s.aiModels || {})[p] || AI[p].model); };
+const aiLabel = s => { const p = aiProv(s); return p === "ollama" ? `${s.model}, ${LANG === "de" ? "lokal" : "local"}` : `${aiModel(s)}, ${AI[p].label.split(" (")[0]} – Cloud`; };
+// Interviews, Transkripte, Protokolle: Personendaten – vor dem Senden an einen Server nachfragen
+function looksSensitive(text, file, app) {
+  const where = `${file?.path || ""} ${(file && app?.metadataCache?.getFileCache(file)?.frontmatter?.tags) || ""}`;
+  if (/interview|transkript|transcript|protokoll|minutes|beratung|klient|patient/i.test(where)) return true;
+  return (text.match(/^\s*(?:\*\*)?(?:I|B\d*|IP\d*|Interviewer(?:in)?|Befragte[r]?|Interviewee|Sprecher(?:in)?\s*\d+|Speaker\s*\d+)(?:\*\*)?\s*:/gim) || []).length >= 3;
+}
+// Reine Request-Bauer (testbar ohne Netz)
+function aiRequest(s, prompt, text) {
+  const p = aiProv(s), model = aiModel(s), key = (s.aiKeys || {})[p] || "";
+  if (p !== "ollama" && !key) throw new Error(LANG === "de" ? `Kein Zugang für ${AI[p].label}: Einstellungen → missionctl → KI.` : `No access for ${AI[p].label}: Settings → missionctl → AI.`);
+  if (p !== "ollama" && !model) throw new Error(LANG === "de" ? "Kein Modell gewählt (Einstellungen → KI → Modelle laden)." : "No model selected (Settings → AI → Load models).");
+  if (p === "ollama") return { url: `${s.ollamaUrl}/api/generate`, headers: {}, body: { model, prompt: `${prompt}\n\n---\n${text}`, stream: false, options: { temperature: 0.3 } } };
+  if (p === "anthropic") {
+    // Raw HTTP über Obsidians requestUrl (Plugin ohne Build/SDK). Fallback-Modell bei Ablehnung nur für Modelle, die es unterstützen.
+    const fb = /^claude-(opus-5|fable-5|sonnet-5-5)/.test(model);
+    return { url: "https://api.anthropic.com/v1/messages",
+      headers: { "x-api-key": key, "anthropic-version": "2026-10-21", ...(fb ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}) },
+      body: { model, max_tokens: 16000, ...(fb ? { fallbacks: "default" } : {}), system: prompt, messages: [{ role: "user", content: text }] } };
+  }
+  return { url: `${AI[p].base}/chat/completions`, headers: { Authorization: `Bearer ${key}`, ...(p === "openrouter" ? { "HTTP-Referer": "https://missionctl.sh", "X-Title": "missionctl for Obsidian" } : {}) },
+    body: { model, messages: [{ role: "system", content: prompt }, { role: "user", content: text }] } };
+}
+function aiParse(p, j) {
+  if (p === "ollama") return j.response;
+  if (p === "anthropic") {
+    if (j.stop_reason === "refusal") throw new Error(LANG === "de" ? "Claude hat die Anfrage abgelehnt." : "Claude declined the request.");
+    return (j.content || []).filter(b => b.type === "text").map(b => b.text).join("");
+  }
+  return j.choices?.[0]?.message?.content || "";
+}
+async function aiCall(s, prompt, text) {
+  const p = aiProv(s), q = aiRequest(s, prompt, text);
+  const r = await requestUrl({ url: q.url, method: "POST", contentType: "application/json", headers: q.headers, body: JSON.stringify(q.body), throw: false });
+  if (r.status !== 200) throw new Error(`${AI[p].label} ${r.status}: ${(r.text || "").slice(0, 200)}`);
+  return aiParse(p, r.json).trim().replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/, "$1").trim();
+}
+async function aiModels(s, p) {
+  const key = (s.aiKeys || {})[p] || "";
+  if (p === "anthropic") { const r = await requestUrl({ url: "https://api.anthropic.com/v1/models?limit=100", headers: { "x-api-key": key, "anthropic-version": "2026-10-21" }, throw: false }); return (r.json?.data || []).map(m => m.id); }
+  const r = await requestUrl({ url: `${AI[p].base}/models`, headers: p === "openrouter" ? {} : { Authorization: `Bearer ${key}` }, throw: false });
+  return (r.json?.data || []).map(m => String(m.id).replace(/^models\//, "")).filter(id => !/:batch$/.test(id));
+}
+// OpenRouter: Anmeldung im Browser (OAuth PKCE, Rückruf an localhost) – kein Schlüssel kopieren nötig
+function openRouterLogin() {
+  const http = require("http"), crypto = require("crypto");
+  const verifier = crypto.randomBytes(32).toString("base64url"), challenge = crypto.createHash("sha256").update(verifier).digest("base64url"), state = crypto.randomBytes(12).toString("hex");
+  return new Promise((resolve, reject) => {
+    const srv = http.createServer(async (req, res) => {
+      const u = new URL(req.url, "http://127.0.0.1"); if (u.pathname !== "/callback") { res.writeHead(404); return res.end(); }
+      const done = (ok, msg) => { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); res.end(`<meta charset="utf-8"><body style="font:16px system-ui;padding:3em"><h2>${ok ? "✓" : "✗"} ${msg}</h2><p>${LANG === "de" ? "Du kannst dieses Fenster schließen und zu Obsidian zurückkehren." : "You can close this window and return to Obsidian."}</p>`); clearTimeout(t); srv.close(); };
+      if (u.searchParams.get("state") !== state || !u.searchParams.get("code")) { done(false, LANG === "de" ? "Anmeldung abgebrochen" : "Sign-in cancelled"); return reject(new Error("cancelled")); }
+      try {
+        const r = await requestUrl({ url: "https://openrouter.ai/api/v1/auth/keys", method: "POST", contentType: "application/json", throw: false,
+          body: JSON.stringify({ code: u.searchParams.get("code"), code_verifier: verifier, code_challenge_method: "S256" }) });
+        if (r.status !== 200 || !r.json?.key) throw new Error(`OpenRouter ${r.status}`);
+        done(true, LANG === "de" ? "Mit OpenRouter verbunden" : "Connected to OpenRouter"); resolve(r.json.key);
+      } catch (e) { done(false, e.message); reject(e); }
+    });
+    const t = setTimeout(() => { srv.close(); reject(new Error(LANG === "de" ? "Zeit abgelaufen (5 Min.)" : "Timed out (5 min)")); }, 5 * 60e3);
+    srv.listen(0, "127.0.0.1", () => {
+      const cb = `http://localhost:${srv.address().port}/callback`;
+      window.open(`https://openrouter.ai/auth?callback_url=${encodeURIComponent(cb)}&code_challenge=${challenge}&code_challenge_method=S256&state=${state}&key_label=missionctl%20Obsidian`);
+    });
+  });
+}
+class SensitiveModal extends Modal {
+  constructor(app, s, resolve) { super(app); Object.assign(this, { s, resolve }); }
+  onOpen() {
+    const de = LANG === "de", p = AI[aiProv(this.s)].label; this.titleEl.setText(de ? "Personenbezogene Daten?" : "Personal data?");
+    this.contentEl.createEl("p", { text: de ? `Dieser Text sieht nach Interview, Transkript oder Protokoll aus. Mit ${p} geht er an die Server des Anbieters. Für Transkripte und Personendaten empfehlen wir die lokale KI (Ollama) – dann bleibt alles auf diesem Rechner.`
+      : `This looks like an interview, transcript or minutes. With ${p} it is sent to the provider's servers. For transcripts and personal data we recommend local AI (Ollama) – everything stays on this computer.` });
+    const row = new Setting(this.contentEl), pick = v => { this.choice = v; this.close(); };
+    row.addButton(b => b.setButtonText(de ? "Lokal mit Ollama" : "Local with Ollama").setCta().onClick(() => pick("local")));
+    row.addButton(b => b.setButtonText(de ? "Trotzdem senden" : "Send anyway").setWarning().onClick(() => pick("cloud")));
+    row.addButton(b => b.setButtonText(de ? "Abbrechen" : "Cancel").onClick(() => pick(null)));
+  }
+  onClose() { this.contentEl.empty(); this.resolve(this.choice ?? null); }
+}
+// Einstellungen „KI“ – von beiden Settings-Tabs genutzt
+function aiSettings(containerEl, s, save, redraw, app) {
+  const de = LANG === "de";
+  new Setting(containerEl).setName(de ? "KI" : "AI").setHeading();
+  containerEl.createEl("p", { cls: "setting-item-description", text: de
+    ? "Standard ist die lokale KI (Ollama): Der Text verlässt den Rechner nicht. Cloud-Anbieter sind oft besser und schneller, bekommen den Text aber auf ihre Server – für Interviews, Transkripte und Personendaten Ollama verwenden (bei solchen Texten fragt das Plugin vorher nach). Zugangsschlüssel liegen unverschlüsselt in den Plugin-Einstellungen dieses Vaults; Vault mit Schlüssel nicht weitergeben."
+    : "Default is local AI (Ollama): the text never leaves this computer. Cloud providers are often better and faster but receive the text on their servers – use Ollama for interviews, transcripts and personal data (the plugin asks first for such texts). Access keys are stored unencrypted in this vault's plugin settings; don't share a vault containing a key." });
+  new Setting(containerEl).setName(de ? "Anbieter" : "Provider").addDropdown(d => { for (const [k, v] of Object.entries(AI)) d.addOption(k, v.label); d.setValue(aiProv(s)).onChange(v => { s.aiProvider = v; save(); redraw(); }); });
+  const p = aiProv(s);
+  if (p === "ollama") {
+    new Setting(containerEl).setName(de ? "Modell" : "Model").setDesc("z. B. mistral:latest · ollama.com").addText(t => t.setValue(s.model).onChange(v => { s.model = v.trim(); save(); }));
+    new Setting(containerEl).setName("Ollama URL").addText(t => t.setValue(s.ollamaUrl).onChange(v => { s.ollamaUrl = v.trim(); save(); }));
+    return;
+  }
+  s.aiKeys ||= {}; s.aiModels ||= {};
+  const has = !!s.aiKeys[p];
+  if (p === "openrouter") new Setting(containerEl).setName(de ? "Anmeldung" : "Sign in")
+    .setDesc(has ? (de ? "✓ verbunden. Ein Konto für Claude, Gemini, GPT u. v. m.; Guthaben auf openrouter.ai aufladen." : "✓ connected. One account for Claude, Gemini, GPT and more; top up credit on openrouter.ai.")
+                 : (de ? "Im Browser anmelden – kein Schlüssel kopieren nötig. Ein Konto für Claude, Gemini, GPT u. v. m." : "Sign in in the browser – no key to copy. One account for Claude, Gemini, GPT and more."))
+    .addButton(b => b.setButtonText(has ? (de ? "Neu anmelden" : "Sign in again") : (de ? "Im Browser anmelden" : "Sign in with browser")).setCta().onClick(async () => {
+      try { s.aiKeys.openrouter = await openRouterLogin(); await save(); new Notice(de ? "OpenRouter verbunden." : "OpenRouter connected."); redraw(); } catch (e) { new Notice(e.message, 8000); } }))
+    .addExtraButton(b => b.setIcon("log-out").setTooltip(de ? "Abmelden" : "Sign out").onClick(async () => { delete s.aiKeys.openrouter; await save(); redraw(); }));
+  else new Setting(containerEl).setName(de ? "Zugangsschlüssel (API-Key)" : "API key")
+    .setDesc(de ? "„Schlüssel holen“ öffnet die Seite des Anbieters im Browser: anmelden, Schlüssel erstellen, hier einfügen. Abgerechnet wird nach Nutzung über das API-Konto (nicht über ein Abo wie Claude Pro / ChatGPT Plus)."
+               : "“Get key” opens the provider's page: sign in, create a key, paste it here. Billed per use via the API account (not a subscription like Claude Pro / ChatGPT Plus).")
+    .addText(t => { t.inputEl.type = "password"; t.setPlaceholder(has ? "••••••••" : "").onChange(v => { s.aiKeys[p] = v.trim(); save(); }); })
+    .addButton(b => b.setButtonText(de ? "Schlüssel holen" : "Get key").onClick(() => window.open(AI[p].keyUrl)));
+  const ms = new Setting(containerEl).setName(de ? "Modell" : "Model").setDesc(de ? `Standard: ${AI[p].model || "–"}` : `Default: ${AI[p].model || "–"}`)
+    .addText(t => t.setPlaceholder(AI[p].model).setValue(s.aiModels[p] || "").onChange(v => { s.aiModels[p] = v.trim(); save(); }));
+  ms.addButton(b => b.setButtonText(de ? "Modelle laden" : "Load models").onClick(async () => {
+    try { const ids = await aiModels(s, p); if (!ids.length) throw new Error(de ? "Keine Modelle (Zugang prüfen)." : "No models (check access).");
+      new (class extends FuzzySuggestModal { getItems() { return ids; } getItemText(i) { return i; } onChooseItem(i) { s.aiModels[p] = i; save(); redraw(); } })(app).open();
+    } catch (e) { new Notice(e.message, 8000); } }));
 }
 
 // ---------- study: citations, references, source check ----------
@@ -338,9 +463,9 @@ class ReportModal extends Modal {
   onClose() { this.comp?.unload(); this.contentEl.empty(); }
 }
 class ResultModal extends Modal {
-  constructor(app, plugin, kind, text, editor) { super(app); Object.assign(this, { plugin, kind, text, editor }); }
+  constructor(app, plugin, kind, text, editor, label) { super(app); Object.assign(this, { plugin, kind, text, editor, label }); }
   onOpen() {
-    const { contentEl } = this, s = this.plugin.settings; this.titleEl.setText(`${PROMPTS[this.kind].name[LANG]}  ·  ${s.model}`);
+    const { contentEl } = this, s = this.plugin.settings; this.titleEl.setText(`${PROMPTS[this.kind].name[LANG]}  ·  ${this.label || aiLabel(s)}`);
     const ta = contentEl.createEl("textarea", { cls: "mc-result" }); ta.value = this.text; ta.rows = 16;
     const row = new Setting(contentEl);
     if (this.editor) {
@@ -477,9 +602,14 @@ module.exports = class Missionctl extends Plugin {
   }
   async ai(kind, editor) {
     const text = editor.somethingSelected() ? editor.getSelection() : stripFm(editor.getValue()); if (!text.trim()) return new Notice(T.noText);
-    const n = new Notice(T.aiWorking(this.settings.model), 0);
-    try { const out = await ollama(this.settings, PROMPTS[kind].p, text); n.hide(); new ResultModal(this.app, this, kind, out, editor).open(); }
-    catch (e) { n.hide(); new Notice(`${e.message}\n${T.aiFail}`, 12000); }
+    let s = this.settings;
+    if (AI[aiProv(s)].cloud && looksSensitive(text, this.app.workspace.getActiveFile(), this.app)) {
+      const c = await new Promise(r => new SensitiveModal(this.app, s, r).open()); if (!c) return;
+      if (c === "local") s = { ...s, aiProvider: "ollama" };
+    }
+    const n = new Notice(T.aiWorking(aiLabel(s)), 0);
+    try { const out = await aiCall(s, PROMPTS[kind].p, text); n.hide(); new ResultModal(this.app, this, kind, out, editor, aiLabel(s)).open(); }
+    catch (e) { n.hide(); new Notice(aiProv(s) === "ollama" ? `${e.message}\n${T.aiFail}` : e.message, 12000); }
   }
   async library() { try { return await loadLibrary(this.settings); } catch (e) { new Notice(e.message, 10000); return null; } }
   async cite(editor) {
@@ -539,9 +669,8 @@ class Settings extends PluginSettingTab {
     text(de ? "Ordner für Tagesnotizen" : "Daily notes folder", "dailyFolder");
     text(de ? "Erinnerungen-Liste" : "Reminders list", "taskList", de ? "leer = Standardliste" : "empty = default list");
     text(de ? "Eigener Vorlagen-Ordner" : "Own templates folder", "templateFolder", de ? "Ordner im Vault; ergänzt die eingebauten Vorlagen" : "folder in this vault; adds to the built-in templates");
-    h(de ? "Lokale KI (Ollama)" : "Local AI (Ollama)");
-    text(de ? "Modell" : "Model", "model", "e.g. mistral:latest");
-    text("Ollama URL", "ollamaUrl");
+    aiSettings(containerEl, s, save, () => this.display(), this.app);
+    h(de ? "Mail-Entwurf" : "Email draft");
     text(de ? "Mail-Entwurf: CC" : "Email draft: CC", "mailCc");
     text(de ? "Mail-Entwurf: Konto (mailctl)" : "Email draft: account (mailctl)", "mailAccount");
     area(de ? "Mail-Entwurf: Signatur" : "Email draft: signature", "mailSignature");
@@ -557,5 +686,5 @@ class Settings extends PluginSettingTab {
   }
 }
 
-module.exports.__test = { expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+module.exports.__test = { openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
   citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };

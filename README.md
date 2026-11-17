@@ -1,6 +1,6 @@
 # missionctl for Obsidian
 
-Your terminal tools, live in Obsidian — plus local AI and study tools. Companion plugin to the [missionctl](https://missionctl.sh) CLI suite. **Everything runs on your machine.**
+Your terminal tools, live in Obsidian — plus local AI and study tools. Companion plugin to the [missionctl](https://missionctl.sh) CLI suite. **Runs on your machine by default** – cloud AI only if you choose it.
 
 ## Features
 
@@ -13,6 +13,8 @@ Your terminal tools, live in Obsidian — plus local AI and study tools. Compani
 **Tasks out** — send all open `- [ ]` items of a note to Reminders (via `taskctl`), after a confirmation dialog.
 
 **Local AI** (Ollama, default `mistral:latest`) — summarise, rewrite in plain language (CEFR A2), turn a note into an email draft (saved as a draft via `mailctl`, never sent). Works on the selection or the whole note. No text leaves your computer.
+
+**Optional cloud AI** — instead of Ollama: OpenRouter (one account for Claude, Gemini, GPT …, **sign in with your browser**, no key to copy), Claude (Anthropic), Gemini (Google) or OpenAI with an API key (“Get key” opens the provider's page). The text is then sent to that provider. For texts that look like interviews, transcripts or minutes the plugin asks first and offers to run locally with Ollama. The weekly review always stays local.
 
 **Study** (Zotero / CSL-JSON)
 - *Insert citation* — search your library, add a page: `(Smith, 2020, p. 12)` or `[@key, p. 12]`.
@@ -35,7 +37,7 @@ Desktop only (macOS tested). Optional, each feature works on its own:
 
 ## Privacy
 
-No telemetry, no accounts, no remote servers. Network access only to `localhost` (Ollama on port 11434, Zotero on 23119). The plugin runs the CLIs listed above on your computer; it reads their output and only writes when you trigger an action (task, draft, log entry, note).
+No telemetry, no accounts. By default network access only to `localhost` (Ollama on port 11434, Zotero on 23119). If you pick a cloud AI provider, the selected text goes to that provider (openrouter.ai, api.anthropic.com, generativelanguage.googleapis.com or api.openai.com); browser sign-in for OpenRouter uses a one-time callback on `localhost`. Access keys are stored unencrypted in the plugin's `data.json` inside your vault – don't share a vault that contains a key. The plugin runs the CLIs listed above on your computer; it reads their output and only writes when you trigger an action (task, draft, log entry, note).
 
 ## Development
 
