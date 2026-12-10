@@ -4,7 +4,16 @@ Your terminal tools, live in Obsidian — plus local AI and study tools. Compani
 
 ## Features
 
-**Dashboard** (ribbon `>_` / “Open dashboard”) — events today & tomorrow (`calctl`), tasks due & overdue (`taskctl`), unread mail with a **→ task** button (`mailctl`), scheduled posts for 7 days (`postctl`). Each section appears only if the CLI is installed; refreshes every 10 minutes.
+**Dashboard** (ribbon `>_` / “Open dashboard”) — your day in two columns, refreshed every 10 minutes:
+- **To do** (`taskctl`): today and overdue, tick tasks off right there, quick add (“Milk tomorrow”, “Report 12.1.”), day progress bar.
+- **Focus** (`timectl`): ▶ on a task starts the timer and writing mode; the running timer sits on top with a stop button.
+- **Inquiries & deadlines** (`missionctl inquiries`): open requests from mail with the dates they ask for, free or booked in your calendar; one click makes a task and a reply draft (never sent).
+- **Today & tomorrow** (`calctl`) with a ✎ button that creates a meeting note, **mail** with **→ task** (`mailctl`), **habits** to check off (`habctl`), **scheduled posts** (`postctl`), **writing progress** for a paper (words today, total, daily goal to the due date, 14-day sparkline) and your own **countdowns**.
+- **Briefing** writes the daily note, **Debrief** adds what you did, the time you tracked and your habits to it.
+
+Each section appears only if its CLI is installed. Mail access needs *Full Disk Access* for Obsidian (System Settings → Privacy & Security); without it, inquiries show “no mail access” and the rest keeps working.
+
+**Writing mode** — closes the side panels for a narrow column and can switch to its own colour scheme of the [missionctl theme](https://github.com/aeon022/missionctl-obsidian-theme) (e.g. Washi, Zen, Paper).
 
 **Daily note** — `Daily/YYYY-MM-DD.md` with today's events, open tasks as checkboxes, posts, unread count and a Notes section.
 
@@ -27,10 +36,16 @@ Your terminal tools, live in Obsidian — plus local AI and study tools. Compani
 
 English and German interface (follows Obsidian's language).
 
+## Install
+
+- **With the suite:** `missionctl obsidian install` puts the plugin and the theme into every vault Obsidian knows (`--vault PATH` for one). Settings you already have are kept; enable it under *Settings → Community plugins*.
+- **BRAT:** add `aeon022/missionctl-obsidian-plugin` in the BRAT plugin.
+- **Manually:** copy `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/aeon022/missionctl-obsidian-plugin/releases/latest) to `<vault>/.obsidian/plugins/missionctl/`.
+
 ## Requirements
 
 Desktop only (macOS tested). Optional, each feature works on its own:
-- missionctl CLIs (`taskctl`, `calctl`, `mailctl`, `postctl`) — https://missionctl.sh
+- missionctl CLIs (`taskctl`, `calctl`, `mailctl`, `postctl`, `timectl`, `habctl`, `missionctl`) — https://missionctl.sh
 - [Ollama](https://ollama.com) with a model, e.g. `ollama pull mistral`
 - [pandoc](https://pandoc.org) for formatted references
 - [Zotero 7](https://www.zotero.org) + [Better BibTeX](https://retorque.github.io/zotero-better-bibtex/)
