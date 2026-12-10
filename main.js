@@ -139,6 +139,8 @@ const expand = p => { p = (p || "").trim().replace(/^~/, HOME); return p && VAUL
 
 // ---------- dashboard helpers ----------
 const plain = t => String(t || "").replace(/\s+/g, " ").trim().replace(/[\\\[<`#%]/g, "\\$&");
+// model output (fed with other people's titles) as a plain bullet list: no embeds, links, tags or HTML
+const safeList = t => String(t || "").split("\n").map(l => plain(l.replace(/^\s*[-*]\s+/, ""))).filter(Boolean).map(l => `- ${l}`).join("\n");
 // taskctl add with every option before "--", so a title from a note or mail is never read as an option
 const addArgs = (title, notes, list, url) => ["add", "--notes", notes, ...(list ? ["--list", list] : []), ...(url ? ["--url", url] : []), "--", title];
 // CLI output of the wrong shape becomes a rejected source instead of a crashed dashboard
@@ -213,16 +215,16 @@ function closing(done, time, habit, wrote, now) {
   return [...L, CLOSE_END].join("\n");
 }
 // replaces the block from last time, everything else in the note stays
-// (the last start marker counts: a start whose end was deleted is left alone, never used to cut text)
+// (the last complete block counts: a start whose end was deleted is left alone, never used to cut text)
 function putClosing(note, block) {
-  const a = note.lastIndexOf(CLOSE_START), b = a >= 0 ? note.indexOf(CLOSE_END, a) : -1;
+  const b = note.lastIndexOf(CLOSE_END), a = b >= 0 ? note.lastIndexOf(CLOSE_START, b) : -1;
   return a >= 0 && b >= 0 ? note.slice(0, a) + block + note.slice(b + CLOSE_END.length) : `${note.replace(/\n*$/, "")}\n\n${block}\n`;
 }
 const BRIEF_START = "<!-- briefing:start -->", BRIEF_END = "<!-- briefing:end -->";
 // briefing into an existing note: replaces the last briefing, else goes right after the frontmatter; nothing else changes
 function putBriefing(note, body) {
   const block = `${BRIEF_START}\n${body.replace(/\n*$/, "")}\n${BRIEF_END}`;
-  const a = note.lastIndexOf(BRIEF_START), b = a >= 0 ? note.indexOf(BRIEF_END, a) : -1;
+  const b = note.lastIndexOf(BRIEF_END), a = b >= 0 ? note.lastIndexOf(BRIEF_START, b) : -1;
   if (a >= 0 && b >= 0) return note.slice(0, a) + block + note.slice(b + BRIEF_END.length);
   const fm = note.match(/^---\n[\s\S]*?\n---\n/), at = fm ? fm[0].length : 0;
   return `${note.slice(0, at)}${block}\n\n${note.slice(at)}`;
@@ -238,7 +240,7 @@ function swapScheme(list, name) {
   return () => { list.remove(`mc-${want}`); if (old.length) list.add(...old); };
 }
 function statusLine(evs, tm, now) {
-  const parts = [], short = t => t.length > 32 ? `${t.slice(0, 31)}…` : t;
+  const parts = [], short = v => { const t = String(v || ""); return t.length > 32 ? `${t.slice(0, 31)}…` : t; };
   if (tm?.running) parts.push(`▶ ${dur(Math.max(0, Math.floor((now - Date.parse(tm.started_at)) / 1000)))} ${short(String(tm.task || ""))}`);
   const e = (evs || []).find(x => !x.all_day && Date.parse(x.end_time) > now);
   if (e) parts.push(`${e.start_time.startsWith(ymd(new Date(now))) ? "" : `${T.tomorrow} `}${hm(e.start_time)} ${short(e.title)}`);
@@ -966,7 +968,7 @@ module.exports = class Missionctl extends Plugin {
     const raw = Object.entries(by).map(([f, ls]) => `### ${f}\n${ls.join("\n")}`).join("\n\n");
     let summary = T.reviewNone;
     if (raw || dailies.length) { const n = new Notice(T.reviewWorking, 0);
-      try { summary = await ollama(this.settings, "Summarise this work week in at most 6 bullet points (done, open, next), in the language of the text. Only facts from the text. Output only the Markdown list.", `${raw}\n\n${dailies.join("\n\n")}`); }
+      try { summary = safeList(await ollama(this.settings, "Summarise this work week in at most 6 bullet points (done, open, next), in the language of the text. Only facts from the text. Output only the Markdown list.", `${raw}\n\n${dailies.join("\n\n")}`)); }
       catch (e) { summary = `_(${e.message})_`; } n.hide(); }
     const from = new Date(now.getTime() - 6 * 864e5);
     const md = `---\ndate: ${ymd(now)}\ntags: [review]\n---\n# ${T.reviewTitle(kw, dmy(from), dmy(now))}\n\n## ${T.reviewSummary}\n${summary}\n\n## ${T.reviewLog}\n${raw || T.reviewNone}\n\n## ${T.secNotes}\n\n`;
@@ -1070,5 +1072,5 @@ class Settings extends PluginSettingTab {
   }
 }
 
-module.exports.__test = { STR, putBriefing, freePath, addArgs, list, object, T, Dashboard, inquiryState, sync, quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+module.exports.__test = { safeList, STR, putBriefing, freePath, addArgs, list, object, T, Dashboard, inquiryState, sync, quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
   citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };

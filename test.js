@@ -73,6 +73,17 @@ assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B"
   assert.strictEqual(t.putBriefing(once, "NEW").split("BRIEF").length, 1, "old briefing replaced");
   assert(t.putBriefing(once, "NEW").includes("NEW"));
   assert(t.putBriefing("plain note\n", "B").includes("plain note"));
+  // an orphaned start marker (end deleted by hand) never makes blocks pile up
+  let orphan = "---\nx: 1\n---\n<!-- briefing:start -->\nold\n\ntext\n";
+  for (const b of ["B1", "B2", "B3"]) orphan = t.putBriefing(orphan, b);
+  assert.strictEqual(orphan.split("<!-- briefing:end -->").length, 2, orphan);
+  assert(orphan.includes("B3") && !orphan.includes("B2") && orphan.includes("text"), orphan);
+  let lost = "a\n<!-- debrief:start -->\nold\n";
+  for (const b of ["X", "Y"]) lost = t.putClosing(lost, `<!-- debrief:start -->\n${b}\n<!-- debrief:end -->`);
+  assert(lost.includes("Y") && !lost.includes("\nX\n") && lost.includes("old"), lost);
+  assert.strictEqual(typeof t.statusLine([{ title: null, start_time: "2026-12-07T10:00:00", end_time: "2026-12-07T11:00:00" }], null, Date.parse("2026-12-07T09:00:00")), "string");
+  // AI output in the weekly review keeps its list but cannot embed anything
+  assert.strictEqual(t.safeList("- done: report\n- ![x](http://t/p.gif) <img src=y>\n\n  * next"), "- done: report\n- !\\[x](http://t/p.gif) \\<img src=y>\n- next");
   // 3: foreign titles are defused in the daily note; plain() also escapes tags and comments
   const md = t.dailyMarkdown({ now: new Date(2026, 11, 7, 9), e: { status: "fulfilled", value: [{ title: "Party ![x](http://t/p.gif)", location: "<img src=x>", start_time: "2026-12-07T10:00:00", end_time: "2026-12-07T11:00:00" }] },
     t: { status: "fulfilled", value: [{ title: "#spam %%hide" }] }, p: null, m: null });
