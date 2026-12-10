@@ -53,6 +53,15 @@ assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B"
   back(); assert.deepStrictEqual([...set].sort(), ["mc-focus", "mc-signal", "theme-dark"]);
   t.swapScheme(list, "")(); assert(set.has("mc-signal")); }
 
+{ // every source is optional: without its CLI it is null (section hidden), never an error
+  (async () => { const d = await t.gather({}, () => false);
+    for (const k of ["t", "e", "m", "p", "q", "tm", "h", "done", "log"]) assert.strictEqual(d[k], null, k); })();
+  assert.strictEqual(t.inquiryState("open: operation not permitted"), "noAccess");
+  assert.strictEqual(t.inquiryState("unable to open database: authorization denied"), "noAccess");
+  assert.strictEqual(t.inquiryState("boom"), "unreachable");
+  assert.strictEqual(t.T.summary(1, 2, 3, 1), "1 deadline · 2 events · 3 due · 1 inquiry");
+  assert.strictEqual(t.T.summary(2, 1, 0, null), "2 deadlines · 1 event · 0 due"); }
+
 // AI providers: request shapes (no network)
 { const base = { ollamaUrl: "http://localhost:11434", model: "mistral:latest" };
   assert.strictEqual(t.aiRequest({ ...base }, "P", "x").url, "http://localhost:11434/api/generate");

@@ -38,6 +38,17 @@ const STR = {
     ok_: "OK", words: n => `${n} words`, st: d => `as of ${d}`,
     dbDone: "Done", dbTime: "Time", dbHabits: "Habits", nothing: "nothing", wrote: (a, b) => `Written: ${a} words (total ${b})`,
     mtParticipants: "Participants", mtDiscussed: "Discussed", mtDecisions: "Decisions", mtTasks: "Tasks", mtTag: "meeting", meeting: "Meeting",
+    syncing: "syncing …", briefing: "Briefing", debrief: "Debrief", briefingTip: "Daily note with events, tasks, posts and mail", debriefTip: "Write the end-of-day summary into the daily note",
+    summary: (dl, ev, due, iq) => { const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`; return `${pl(dl, "deadline")} · ${pl(ev, "event")} · ${due} due${iq === null ? "" : ` · ${pl(iq, "inquiry").replace(/ys$/, "ies")}`}`; },
+    deadlines: "Deadlines", inquiries: "Inquiries", noneOpen: "none open", free: "free", busy: "booked", interested: n => `${n} interested`,
+    noMailAccess: "no mail access", noMailAccessTip: "Allow Obsidian in System Settings → Privacy & Security → Full Disk Access, then restart Obsidian.",
+    taskDraft: "Task + draft", created: "✓ created", exists: "already a task", createdNotice: draft => `Task created${draft ? " and draft saved in Mail (not sent)" : ""}.`, existsNotice: "There is already a task for this.",
+    todo: "To do", todayN: n => `Today (${n})`, overdueN: n => `Overdue (${n})`, less: "less", more: n => `+ ${n} more`, doneTitle: t => `Done: ${t}`,
+    focusTip: "Focus: track time and writing mode", focusOn: t => `Focus: ${t}`, stop: "■ stop", quickPh: "New task … (end with “tomorrow” or “12.1.”)", quickLabel: "New task", taskAdded: "Task created.",
+    allDone: "All done. Lift-off.", writing: "Writing", wTotal: "total", w14: "14 days", wToday: (n, goal) => `${n} words${goal ? ` · daily goal ${goal}` : ""}`,
+    wAll: (n, goal, left) => `${n}${goal ? ` of ${goal}` : ""}${left !== undefined ? ` · ${left} days left` : ""}`,
+    evHead: "Today & tomorrow", noEvents: "no events", allDayShort: "all day", meetingTip: "Meeting note", dlNone: "none in 14 days", daysN: n => `${n} days`,
+    allRead: "all read", noPosts: "none scheduled", postsN: n => `${n} ${n === 1 ? "post" : "posts"}`, postsHead: "Posts, 7 days", noneH: "none",
   },
   de: {
     loading: "lädt …", refresh: "aktualisieren", daily: "Tagesnotiz", none: "keine", nothingDue: "nichts fällig",
@@ -64,6 +75,17 @@ const STR = {
     ok_: "OK", words: n => `${n} Wörter`, st: d => `Stand ${d}`,
     dbDone: "Erledigt", dbTime: "Zeit", dbHabits: "Gewohnheiten", nothing: "nichts", wrote: (a, b) => `Geschrieben: ${a} Wörter (Stand ${b})`,
     mtParticipants: "Teilnehmende", mtDiscussed: "Besprochen", mtDecisions: "Beschlüsse", mtTasks: "Aufgaben", mtTag: "besprechung", meeting: "Besprechung",
+    syncing: "synchronisiert …", briefing: "Briefing", debrief: "Debrief", briefingTip: "Tagesnotiz mit Terminen, Aufgaben, Posts und Mails", debriefTip: "Tagesabschluss in die Tagesnotiz schreiben",
+    summary: (dl, ev, due, iq) => `${dl} Fristen · ${ev} Termine · ${due} fällig${iq === null ? "" : ` · ${iq} Anfragen`}`,
+    deadlines: "Fristen", inquiries: "Anfragen", noneOpen: "keine offen", free: "frei", busy: "belegt", interested: n => `${n} Interessenten`,
+    noMailAccess: "kein Mail-Zugriff", noMailAccessTip: "Obsidian unter Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff erlauben, dann Obsidian neu starten.",
+    taskDraft: "Aufgabe + Entwurf", created: "✓ angelegt", exists: "gibt es schon", createdNotice: draft => `Aufgabe angelegt${draft ? " und Entwurf in Apple Mail gespeichert (nicht gesendet)" : ""}.`, existsNotice: "Dafür gibt es schon eine Aufgabe.",
+    todo: "Zu tun", todayN: n => `Heute (${n})`, overdueN: n => `Überfällig (${n})`, less: "weniger", more: n => `+ ${n} weitere`, doneTitle: t => `Erledigt: ${t}`,
+    focusTip: "Fokus: Zeit messen und Schreibmodus", focusOn: t => `Fokus: ${t}`, stop: "■ stopp", quickPh: "Neue Aufgabe … (am Ende „morgen“ oder „12.1.“ möglich)", quickLabel: "Neue Aufgabe", taskAdded: "Aufgabe angelegt.",
+    allDone: "Alles erledigt. Abheben.", writing: "Schreiben", wTotal: "gesamt", w14: "14 Tage", wToday: (n, goal) => `${n} Wörter${goal ? ` · Tagesziel ${goal}` : ""}`,
+    wAll: (n, goal, left) => `${n}${goal ? ` von ${goal}` : ""}${left !== undefined ? ` · noch ${left} Tage` : ""}`,
+    evHead: "Heute & morgen", noEvents: "keine Termine", allDayShort: "ganzt.", meetingTip: "Besprechungsnotiz", dlNone: "keine in 14 Tagen", daysN: n => `${n} Tage`,
+    allRead: "alles gelesen", noPosts: "keine geplant", postsN: n => `${n} ${n === 1 ? "Post" : "Posts"}`, postsHead: "Posts, 7 Tage", noneH: "keine",
   },
 };
 const LANG = (() => { try { return (window.localStorage.getItem("language") || "en").startsWith("de") ? "de" : "en"; } catch { return "en"; } })();
@@ -76,6 +98,8 @@ const DEFAULTS = {
   mailCc: "", mailAccount: "", mailSignature: "",
   bibFile: "", cslFile: "", citeStyle: "apa", pdfKeys: {},
   logFiles: "", projectsDir: "", templateFolder: "", reviewFolder: LANG === "de" ? "Wochenrückblick" : "Weekly review", taskList: "",
+  eventCalendar: "", countdowns: "", writeFolder: "", writeGoal: 0, writeDue: "", writeLog: {}, focusScheme: "", statusNext: true,
+  meetingFolder: LANG === "de" ? "Besprechungen" : "Meetings",
 };
 
 // <templates>
@@ -213,15 +237,34 @@ const SOURCES = {
     return (JSON.parse(await run("postctl", args)).posts || []).filter(p => p.scheduled_at && Date.parse(p.scheduled_at) <= until)
       .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
   } },
+  q: { cli: "missionctl", load: async s => JSON.parse(await run("missionctl", ["inquiries", "--cal", s.eventCalendar || ""])) },
+  tm: { cli: "timectl", load: async () => JSON.parse(await run("timectl", ["status", "--json"])) },
+  h: { cli: "habctl", load: async () => JSON.parse(await run("habctl", ["today", "--json"])).data || [] },
+  done: { cli: "taskctl", load: async (s, now) => (JSON.parse(await run("taskctl", ["list", "--all", "--json"])).data || []).filter(t => (t.completed_at || "").startsWith(ymd(now))) },
+  log: { cli: "timectl", load: async (s, now) => (JSON.parse(await run("timectl", ["log", "--days", "2", "--json"])).entries || []).filter(e => e.started_at.startsWith(ymd(now))) },
 };
-async function gather(s) {
+async function gather(s, has = which, keys = Object.keys(SOURCES)) {
   const now = new Date(), d = { now };
-  await Promise.all(Object.entries(SOURCES).map(async ([k, src]) => {
-    if (!which(src.cli)) { d[k] = null; return; }
+  await Promise.all(keys.map(async k => {
+    const src = SOURCES[k];
+    if (!has(src.cli)) { d[k] = null; return; }
     try { d[k] = { status: "fulfilled", value: await src.load(s, now) }; } catch (e) { d[k] = { status: "rejected", reason: e }; }
   }));
   return d;
 }
+// pull fresh data into the CLIs' local caches; one sync at a time, errors are reported, not thrown
+let syncing;
+function sync(has = which) {
+  const tools = ["taskctl", "calctl", "mailctl"].filter(has);
+  return syncing ||= Promise.allSettled(tools.map(t => run(t, ["sync"])))
+    .then(rs => rs.flatMap((r, i) => r.status === "rejected" ? [`${tools[i]} sync: ${r.reason.message}`] : []))
+    .finally(() => { syncing = null; });
+}
+// mailctl reads Mail's database: without Full Disk Access for Obsidian the read is refused
+const inquiryState = err => /full disk|permitted|denied/i.test(String(err)) ? "noAccess" : "unreachable";
+// writing progress: files of the paper, without cover, lists, appendix
+const SKIP = /total|cover|title page|declaration|contents|references|bibliography|appendix|abstract|preface|gesamt|deckblatt|eidesstatt|inhaltsverzeichnis|literaturverzeichnis|anhang|vorwort/i;
+const written = t => words(t.replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/g, " "));
 const ok = r => r && r.status === "fulfilled";
 
 function dailyMarkdown(d) {
@@ -485,33 +528,197 @@ async function expandNote(app, file, depth = 0) {
 class Dashboard extends ItemView {
   constructor(leaf, plugin) { super(leaf); this.plugin = plugin; }
   getViewType() { return VIEW; } getDisplayText() { return "missionctl"; } getIcon() { return "terminal-square"; }
-  async onOpen() { this.render(null); this.registerInterval(window.setInterval(() => this.refresh(), Math.max(1, this.plugin.settings.refreshMin) * 60000)); this.refresh(); }
-  async refresh() { this.render(null); this.render(await gather(this.plugin.settings)); }
-  section(root, title, r) {
-    const s = root.createDiv({ cls: "mc-section" }), h = s.createDiv({ cls: "mc-head" }); h.createSpan({ text: title });
-    if (ok(r)) h.createSpan({ cls: "mc-count", text: String(r.value.length) });
-    const ul = s.createEl("ul"); if (r && !ok(r)) ul.createEl("li", { cls: "mc-err", text: `${T.unreachable}: ${r.reason?.message || r.reason}` });
-    return ul;
+  async onOpen() {
+    this.render(null);
+    this.registerInterval(window.setInterval(() => this.refresh(), Math.max(1, this.plugin.settings.refreshMin) * 60000));
+    this.registerInterval(window.setInterval(() => this.tick(), 1000));
+    this.refresh();
   }
-  item(ul, left, text, cls) { const li = ul.createEl("li", { cls }); li.createSpan({ cls: "mc-time", text: left }); li.createSpan({ text }); return li; }
+  async refresh() {
+    const s = this.plugin.settings, keys = Object.keys(SOURCES).filter(k => k !== "log"), w = await this.plugin.writing().catch(() => null);
+    this.render({ ...await gather(s, which, keys), w, syncing: true }); // show the cache right away
+    const errors = await sync();
+    this.render({ ...await gather(s, which, keys), w, errors });
+    this.plugin.updateNext();
+  }
+  section(root, title, count, cls) {
+    const s = root.createDiv({ cls: `mc-section ${cls}` }), h = s.createDiv({ cls: "mc-head" }); h.createSpan({ text: title });
+    if (count !== undefined) h.createSpan({ cls: "mc-count", text: String(count) });
+    return s.createEl("ul");
+  }
+  // nothing there (or unreadable): one line instead of an empty card
+  quiet(root, title, text, cls, detail) {
+    const h = root.createDiv({ cls: `mc-section mc-quiet ${cls}` }).createDiv({ cls: "mc-head" });
+    h.createSpan({ text: title }); const n = h.createSpan({ cls: "mc-note", text }); if (detail) n.title = detail;
+  }
+  block(root, title, cls, result, items, none) {
+    if (!ok(result)) return this.quiet(root, title, T.unreachable, cls, String(result.reason?.message || result.reason));
+    if (!items.length) return this.quiet(root, title, none, cls);
+    return this.section(root, title, items.length, cls);
+  }
+  item(ul, left, text, cls) { const li = ul.createEl("li", { cls }); li.createSpan({ cls: "mc-time", text: left }); li.createSpan({ cls: "mc-text", text }); return li; }
+  task(ul, x, late) {
+    const li = ul.createEl("li", { cls: late ? "mc-late" : "" });
+    const box = li.createEl("input", { type: "checkbox", cls: "mc-check" });
+    box.setAttribute("aria-label", T.doneTitle(x.title)); box.onchange = () => this.complete(x, box);
+    li.createSpan({ cls: "mc-date", text: late ? dm(x.due_date) : T.today }); li.createSpan({ cls: "mc-text", text: x.title });
+    if (which("timectl")) {
+      const go = li.createEl("button", { cls: "mc-play", text: "▶" });
+      go.setAttribute("aria-label", T.focusOn(x.title)); go.title = T.focusTip; go.onclick = () => this.focusOn(x);
+    }
+  }
+  tick() { if (this.clockEl && this.since) this.clockEl.setText(`▶ ${clock(Math.max(0, Math.floor((Date.now() - this.since) / 1000)))}`); }
+  async focusOn(task) {
+    try {
+      await run("timectl", startArgs(task));
+      if (!document.body.classList.contains("mc-focus")) { this.plugin.focusMode(); this.focused = true; }
+      await this.refresh();
+    } catch (e) { new Notice(`timectl: ${e.message}`, 10000); }
+  }
+  async focusOff() {
+    try {
+      await run("timectl", ["stop"]);
+      if (this.focused && document.body.classList.contains("mc-focus")) this.plugin.focusMode();
+      this.focused = false; await this.refresh();
+    } catch (e) { new Notice(`timectl: ${e.message}`, 10000); }
+  }
+  async quickAdd(input) {
+    if (!input.value.trim() || input.disabled) return;
+    input.disabled = true;
+    try { await run("taskctl", quickArgs(input.value, new Date(), this.plugin.settings.taskList)); new Notice(T.taskAdded); this.draft = ""; await this.refresh(); }
+    catch (e) { input.disabled = false; new Notice(`taskctl: ${e.message}`, 10000); }
+  }
+  async checkHabit(name) {
+    try { await run("habctl", ["check", "--", name]); await this.refresh(); } catch (e) { new Notice(`habctl: ${e.message}`, 10000); }
+  }
+  // head: running timer, quick add, day progress, countdowns
+  deck(el, d) {
+    this.since = 0; this.clockEl = null;
+    if (ok(d.tm) && d.tm.value.running) {
+      const row = el.createDiv({ cls: "mc-timer" });
+      this.clockEl = row.createSpan({ cls: "mc-clock" }); this.since = Date.parse(d.tm.value.started_at);
+      row.createSpan({ cls: "mc-text", text: d.tm.value.task });
+      row.createEl("button", { cls: "mc-btn", text: T.stop }).onclick = () => this.focusOff();
+      this.tick();
+    }
+    if (d.t) {
+      const input = el.createEl("input", { type: "text", cls: "mc-quick" });
+      input.placeholder = T.quickPh; input.setAttribute("aria-label", T.quickLabel);
+      input.value = this.draft || ""; input.oninput = () => { this.draft = input.value; };
+      input.onkeydown = e => { if (e.key === "Enter" && !e.isComposing) this.quickAdd(input); };
+      if (this.typing) input.focus();
+      input.onfocus = () => { this.typing = true; }; input.onblur = () => { if (input.isConnected) this.typing = false; };
+    }
+    const line = el.createDiv({ cls: "mc-line" });
+    if (ok(d.done) && ok(d.t)) {
+      const done = d.done.value.length, total = done + d.t.value.length;
+      if (total) {
+        line.createSpan({ cls: "mc-bar", text: bar(done, total) });
+        // the same as segments; shown only where the colour scheme wants it
+        const segs = line.createSpan({ cls: "mc-segs" }), n = Math.round(done / total * 16);
+        for (let i = 0; i < 16; i++) segs.createSpan({ cls: i < n ? "mc-on" : "" });
+        segs.createSpan({ cls: "mc-segs-n", text: `${done}/${total}` });
+      }
+    }
+    for (const c of countdowns(this.plugin.settings.countdowns, d.now)) line.createSpan({ cls: c.days <= 7 ? "mc-count-near" : "mc-count-far", text: `T-${c.days} ${c.name}` });
+    if (ok(d.done) && ok(d.t) && d.done.value.length && !d.t.value.length)
+      el.createEl("pre", { cls: "mc-rocket", text: `    ▲\n   ╱ ╲\n   │m│\n   │c│\n  ╱└─┘╲\n    ░▒░\n     ░     ${T.allDone}` });
+  }
+  todo(root, d, today) {
+    const all = ok(d.t) ? [...d.t.value].sort((a, b) => (a.due_date || "9").localeCompare(b.due_date || "9")) : [];
+    if (!ok(d.t) || !all.length) return this.block(root, T.todo, "mc-s-tasks", d.t, all, T.nothingDue);
+    const ul = this.section(root, T.todo, all.length, "mc-s-tasks");
+    const late = all.filter(x => x.due_date && x.due_date.slice(0, 10) < today), now = all.filter(x => !late.includes(x));
+    if (now.length) { ul.createEl("li", { cls: "mc-group", text: T.todayN(now.length) }); for (const x of now) this.task(ul, x, false); }
+    if (!late.length) return;
+    ul.createEl("li", { cls: "mc-group", text: T.overdueN(late.length) });
+    for (const x of this.allLate ? late : late.slice(0, 3)) this.task(ul, x, true);
+    if (late.length > 3) {
+      const b = ul.createEl("li").createEl("button", { cls: "mc-more", text: this.allLate ? T.less : T.more(late.length - 3) });
+      b.onclick = () => { this.allLate = !this.allLate; this.render(d); };
+    }
+  }
+  async complete(task, box) {
+    box.disabled = true;
+    try { await run("taskctl", doneArgs(task)); box.closest("li").addClass("mc-done"); new Notice(T.doneTitle(task.title)); await this.refresh(); }
+    catch (e) { box.checked = false; box.disabled = false; new Notice(`taskctl: ${e.message}`, 10000); }
+  }
+  async answer(q, btn) {
+    btn.disabled = true; btn.setText("…");
+    try {
+      const out = await run("missionctl", inquiryArgs(q, this.plugin.settings)), made = out.includes("task created");
+      btn.setText(made ? T.created : T.exists);
+      new Notice(made ? T.createdNotice(out.includes("draft saved")) : T.existsNotice);
+    } catch (e) { btn.disabled = false; btn.setText(T.taskDraft); new Notice(`missionctl: ${e.message}`, 10000); }
+  }
   render(d) {
     const el = this.contentEl; el.empty(); el.addClass("mc-dash");
     if (!d) { el.createDiv({ cls: "mc-title", text: `> missionctl  ·  ${T.loading}` }); return; }
     const top = el.createDiv({ cls: "mc-title" });
-    top.createSpan({ text: `> missionctl  ·  ${d.now.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long" })}  ·  ${hm(d.now)}` });
+    top.createSpan({ text: `> missionctl  ·  ${d.now.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long" })}  ·  ${d.syncing ? T.syncing : hm(d.now)}` });
     top.createEl("button", { cls: "mc-btn", text: T.refresh }).onclick = () => this.refresh();
-    top.createEl("button", { cls: "mc-btn", text: T.daily }).onclick = () => this.plugin.daily();
-    const today = ymd(d.now);
-    if (d.e) { const ul = this.section(el, T.events, d.e); if (ok(d.e)) { if (!d.e.value.length) ul.createEl("li", { cls: "mc-dim", text: T.none });
-      for (const x of d.e.value) this.item(ul, `${x.start_time.startsWith(today) ? T.today : T.tomorrow} ${x.all_day ? T.allDay : hm(x.start_time)}`, x.title); } }
-    if (d.t) { const ul = this.section(el, T.tasks, d.t); if (ok(d.t)) { if (!d.t.value.length) ul.createEl("li", { cls: "mc-dim", text: T.nothingDue });
-      for (const x of d.t.value) this.item(ul, x.due_date ? dm(x.due_date) : "–", x.title, x.due_date && x.due_date.slice(0, 10) < today ? "mc-late" : ""); } }
-    if (d.m) { const ul = this.section(el, T.mails, d.m); if (ok(d.m)) for (const x of d.m.value.slice(0, 8)) {
-      const li = this.item(ul, x.account || "", `${(x.from || "").replace(/<.*>/, "").trim()} – ${x.subject}`);
-      if (which("taskctl")) { const b = li.createEl("button", { cls: "mc-btn mc-mini", text: T.toTask }); b.onclick = () => this.plugin.mailToTask(x, b); } } }
-    if (d.p) { const ul = this.section(el, T.posts, d.p); if (ok(d.p)) { const by = {}; for (const x of d.p.value) (by[x.scheduled_at.slice(0, 10)] ||= []).push(x);
-      for (const [day, xs] of Object.entries(by)) this.item(ul, dm(day), `${xs.length}: ${[...new Set(xs.map(x => x.title || x.id))].slice(0, 3).join(" · ")}${xs.length > 3 ? " …" : ""}`); } }
-    if (!d.e && !d.t && !d.m && !d.p) el.createDiv({ cls: "mc-dim", text: "No missionctl CLIs found in ~/.local/bin or Homebrew — see https://missionctl.sh" });
+    const b2 = top.createEl("button", { cls: "mc-btn", text: T.briefing }); b2.title = T.briefingTip; b2.onclick = () => this.plugin.daily();
+    if (d.done) { const b3 = top.createEl("button", { cls: "mc-btn mc-primary", text: T.debrief }); b3.title = T.debriefTip; b3.onclick = () => this.plugin.closeDay(); }
+    for (const e of d.errors || []) el.createDiv({ cls: "mc-err", text: e });
+    if (![d.t, d.e, d.m, d.p, d.q, d.h].some(Boolean)) { el.createDiv({ cls: "mc-dim", text: "No missionctl CLIs found in ~/.local/bin or Homebrew — see https://missionctl.sh" }); return; }
+
+    const today = ymd(d.now), n = r => ok(r) ? r.value.length : "?";
+    const dl = ok(d.q) ? d.q.value.deadlines || [] : [], iq = ok(d.q) ? d.q.value.inquiries || [] : [], iqErr = ok(d.q) ? d.q.value.inquiries_error : "";
+    el.createDiv({ cls: "mc-summary", text: T.summary(d.q ? (ok(d.q) ? dl.length : "?") : 0, n(d.e), n(d.t), d.q && !iqErr ? (ok(d.q) ? iq.length : "?") : null) });
+    this.deck(el, d);
+    const cols = el.createDiv({ cls: "mc-cols" }), main = cols.createDiv(), side = cols.createDiv();
+    let ul;
+    if (d.t) this.todo(main, d, today);
+    if (d.q) {
+      if (iqErr) this.quiet(main, T.inquiries, inquiryState(iqErr) === "noAccess" ? T.noMailAccess : T.unreachable, "mc-s-inquiries", inquiryState(iqErr) === "noAccess" ? T.noMailAccessTip : iqErr);
+      else if ((ul = this.block(main, T.inquiries, "mc-s-inquiries", d.q, iq, T.noneOpen))) for (const q of iq) {
+        const li = this.item(ul, q.from, q.subject, "mc-inquiry"), days = li.createDiv({ cls: "mc-days" });
+        for (const x of q.dates || []) days.createSpan({ cls: x.free ? (x.also ? "mc-warn" : "mc-free") : "mc-busy",
+          text: `${dm(x.date)} ${x.free ? T.free : T.busy}${x.also ? ` · ${T.interested(x.also + 1)}` : ""}` });
+        const b = days.createEl("button", { cls: "mc-btn mc-mini", text: T.taskDraft }); b.onclick = () => this.answer(q, b);
+      }
+    }
+    if (d.w) {
+      const w = d.w, f = x => x.toLocaleString(loc);
+      ul = this.section(side, T.writing, w.goal ? `${Math.floor(w.total / w.goal * 100)} %` : undefined, "mc-s-writing");
+      this.item(ul, T.today, T.wToday(`${w.today > 0 ? "+" : ""}${f(w.today)}`, w.perDay ? f(w.perDay) : ""));
+      this.item(ul, T.wTotal, T.wAll(f(w.total), w.goal ? f(w.goal) : "", w.left));
+      if (w.spark.length > 1) this.item(ul, T.w14, w.spark, "mc-spark");
+    }
+    if (d.e) {
+      const ev = ok(d.e) ? d.e.value : [];
+      if ((ul = this.block(side, T.evHead, "mc-s-events", d.e, ev, T.noEvents))) for (const x of ev) {
+        const li = this.item(ul, `${x.start_time.startsWith(today) ? "" : `${T.tomorrow} `}${x.all_day ? T.allDayShort : hm(x.start_time)}`, x.title);
+        const b = li.createEl("button", { cls: "mc-play", text: "✎" }); b.setAttribute("aria-label", `${T.meetingTip}: ${x.title}`); b.title = T.meetingTip; b.onclick = () => this.plugin.meeting(x);
+      }
+    }
+    if (d.q && (ul = this.block(side, T.deadlines, "mc-s-deadlines", d.q, dl, T.dlNone)))
+      for (const x of dl) this.item(ul, x.days === 0 ? T.today : x.days === 1 ? T.tomorrow : T.daysN(x.days), x.title, x.days <= 2 ? "mc-late" : "");
+    if (d.m) {
+      const ms = ok(d.m) ? d.m.value : [];
+      if ((ul = this.block(side, T.secMail, "mc-s-mails", d.m, ms, T.allRead))) for (const x of ms.slice(0, 5)) {
+        const li = this.item(ul, "", `${(x.from || "").replace(/<.*>/, "").trim()} – ${x.subject}`, "mc-mail");
+        if (d.t) { const b = li.createEl("button", { cls: "mc-btn mc-mini", text: T.toTask }); b.onclick = () => this.plugin.mailToTask(x, b); }
+      }
+    }
+    if (d.h) {
+      const hs = ok(d.h) ? d.h.value : [];
+      if ((ul = this.block(side, T.dbHabits, "mc-s-habits", d.h, hs, T.noneH))) {
+        ul.parentElement.querySelector(".mc-count").textContent = `${hs.filter(h => h.checked_today).length}/${hs.length}`;
+        const row = ul.createEl("li", { cls: "mc-habits" });
+        for (const h of hs) {
+          const b = row.createEl("button", { cls: `mc-habit ${h.checked_today ? "mc-on" : ""}`, text: `${h.checked_today ? "●" : "○"} ${h.name}${h.streak > 1 ? ` ${h.streak}` : ""}` });
+          b.disabled = h.checked_today; b.onclick = () => { b.disabled = true; this.checkHabit(h.name); };
+        }
+      }
+    }
+    if (d.p) {
+      const ps = ok(d.p) ? d.p.value : [];
+      if ((ul = this.block(side, T.postsHead, "mc-s-posts", d.p, ps, T.noPosts))) {
+        const by = {}; for (const x of ps) (by[x.scheduled_at.slice(0, 10)] ||= []).push(x);
+        for (const [day, xs] of Object.entries(by)) this.item(ul, dm(day), `${T.postsN(xs.length)}: ${[...new Set(xs.map(x => x.title || x.id))].slice(0, 3).join(" · ")}${xs.length > 3 ? " …" : ""}`);
+      }
+    }
   }
 }
 class ListModal extends SuggestModal {
@@ -599,7 +806,9 @@ module.exports = class Missionctl extends Plugin {
     this.addRibbonIcon("terminal-square", "missionctl", () => this.openDashboard());
     const cmd = (id, en, de, o) => this.addCommand({ id, name: LANG === "de" ? de : en, ...o });
     cmd("dashboard", "Open dashboard", "Dashboard öffnen", { callback: () => this.openDashboard() });
-    cmd("daily", "Daily note (events, tasks, posts, mail)", "Tagesnotiz (Termine, Aufgaben, Posts, Mails)", { callback: () => this.daily() });
+    cmd("daily", "Briefing (daily note: events, tasks, posts, mail)", "Briefing (Tagesnotiz: Termine, Aufgaben, Posts, Mails)", { callback: () => this.daily() });
+    cmd("debrief", "Debrief (end-of-day summary into the daily note)", "Debrief (Tagesabschluss in die Tagesnotiz)", { callback: () => this.closeDay() });
+    cmd("focus-mode", "Toggle writing mode", "Schreibmodus ein/aus", { callback: () => this.focusMode() });
     cmd("template", "New note from template", "Neue Notiz aus Vorlage", { callback: () => this.fromTemplate() });
     cmd("log", "Add project log entry", "Projekt-Log eintragen", { callback: () => this.logEntry() });
     cmd("review", "Weekly review", "Wochenrückblick", { callback: () => this.weekReview() });
@@ -610,15 +819,57 @@ module.exports = class Missionctl extends Plugin {
     cmd("check", "Study: source check (text ↔ references)", "Studium: Quellen-Check (Text ↔ Literaturverzeichnis)", { callback: () => this.sourceCheck() });
     for (const [k, v] of Object.entries(PROMPTS)) this.addCommand({ id: `ai-${k}`, name: v.name[LANG], editorCallback: ed => this.ai(k, ed) });
     this.registerEvent(this.app.workspace.on("active-leaf-change", l => { if (l?.view instanceof MarkdownView) this.lastMd = l.view; }));
+    this.next = this.addStatusBarItem(); this.next.addClass("mc-status", "mod-clickable"); this.next.onclick = () => this.openDashboard();
+    this.registerInterval(window.setInterval(() => this.updateNext(), 60000));
     this.status = this.addStatusBarItem(); this.status.addClass("mc-status");
     const upd = () => this.updateStatus();
     this.registerEvent(this.app.workspace.on("active-leaf-change", upd));
     this.registerEvent(this.app.workspace.on("editor-change", () => { clearTimeout(this._t); this._t = setTimeout(upd, 400); }));
     this.registerEvent(this.app.metadataCache.on("changed", upd));
     this.addSettingTab(new Settings(this.app, this));
-    this.app.workspace.onLayoutReady(() => { upd(); if (this.settings.openOnStart) this.openDashboard(); });
+    this.app.workspace.onLayoutReady(() => { upd(); this.updateNext(); if (this.settings.openOnStart) this.openDashboard(); });
   }
   save() { return this.saveData(this.settings); }
+  onunload() { document.body.classList.remove("mc-focus"); this.restoreScheme?.(); }
+  // side panels closed and a narrow column; switching off only reopens what was open before
+  focusMode() {
+    const { leftSplit, rightSplit } = this.app.workspace;
+    if (document.body.classList.toggle("mc-focus")) {
+      this.reopen = [leftSplit, rightSplit].filter(x => !x.collapsed);
+      this.reopen.forEach(x => x.collapse());
+      this.restoreScheme = swapScheme(document.body.classList, this.settings.focusScheme);
+    } else { (this.reopen || []).forEach(x => x.expand()); this.restoreScheme?.(); this.restoreScheme = null; }
+  }
+  async writing() {
+    const s = this.settings, dir = normalizePath(s.writeFolder || "");
+    if (!s.writeFolder) return null;
+    const files = this.app.vault.getMarkdownFiles().filter(f => f.path.startsWith(`${dir}/`) && !SKIP.test(f.basename));
+    if (!files.length) return null;
+    let total = 0; for (const f of files) total += written(stripFm(await this.app.vault.cachedRead(f)));
+    const now = new Date(), log = logWords(s.writeLog || {}, ymd(now), total);
+    if (JSON.stringify(log) !== JSON.stringify(s.writeLog)) { s.writeLog = log; await this.save(); }
+    return progress(log, total, Number(s.writeGoal) || 0, s.writeDue, now);
+  }
+  async meeting(e) {
+    const folder = normalizePath(this.settings.meetingFolder || T.meeting), p = normalizePath(`${folder}/${e.start_time.slice(0, 10)} ${fileName(e.title)}.md`);
+    try {
+      if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
+      const f = this.app.vault.getAbstractFileByPath(p) || await this.app.vault.create(p, meetingNote(e));
+      await this.app.workspace.getLeaf(true).openFile(f);
+    } catch (err) { new Notice(`${T.meeting}: ${err.message}`, 10000); }
+  }
+  async closeDay() {
+    try {
+      const now = new Date(), d = await gather(this.settings, which, ["done", "log", "h"]);
+      const wrote = await this.writing().catch(() => null), f = await this.daily();
+      await this.app.vault.process(f, t => putClosing(t, closing(d.done, d.log, d.h, wrote, now)));
+    } catch (e) { new Notice(`Debrief: ${e.message}`, 10000); }
+  }
+  async updateNext() {
+    if (!this.settings.statusNext || !this.next) return this.next?.setText("");
+    const d = await gather(this.settings, which, ["e", "tm"]);
+    this.next.setText(statusLine(ok(d.e) ? d.e.value : [], ok(d.tm) ? d.tm.value : null, Date.now()));
+  }
 
   async openDashboard() {
     const ex = this.app.workspace.getLeavesOfType(VIEW)[0], leaf = ex || this.app.workspace.getLeaf(true);
@@ -639,6 +890,7 @@ module.exports = class Missionctl extends Plugin {
       f = await this.app.vault.create(p, md);
     }
     this.app.workspace.getLeaf(false).openFile(f);
+    return f;
   }
   templates() {
     // eingebaute Vorlagen (Sprache von Obsidian) + eigene aus dem Vault-Ordner
@@ -755,7 +1007,7 @@ class Settings extends PluginSettingTab {
     const text = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addText(t => t.setValue(String(s[key] ?? "")).onChange(v => { s[key] = v.trim(); save(); }));
     const area = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addTextArea(t => { t.setValue(s[key]).onChange(v => { s[key] = v; save(); }); t.inputEl.rows = 4; t.inputEl.style.width = "100%"; });
     const h = t => new Setting(containerEl).setName(t).setHeading();
-    const found = ["taskctl", "calctl", "mailctl", "postctl"].map(c => `${c} ${which(c) ? "✓" : "–"}`).join(" · ");
+    const found = ["taskctl", "calctl", "mailctl", "postctl", "timectl", "habctl", "missionctl"].map(c => `${c} ${which(c) ? "✓" : "–"}`).join(" · ");
     containerEl.createEl("p", { cls: "setting-item-description", text: `${de ? "Gefundene Werkzeuge" : "Detected CLIs"}: ${found}` });
     h("Dashboard");
     new Setting(containerEl).setName(de ? "Beim Start öffnen" : "Open on startup").addToggle(t => t.setValue(s.openOnStart).onChange(v => { s.openOnStart = v; save(); }));
@@ -763,6 +1015,15 @@ class Settings extends PluginSettingTab {
     text(de ? "postctl-Profil" : "postctl profile", "postProfile", de ? "leer = Standardprofil" : "empty = default profile");
     text(de ? "Ordner für Tagesnotizen" : "Daily notes folder", "dailyFolder");
     text(de ? "Erinnerungen-Liste" : "Reminders list", "taskList", de ? "leer = Standardliste" : "empty = default list");
+    text(de ? "Kalender für Anfragen" : "Calendar for inquiries", "eventCalendar", de ? "für „missionctl inquiries“: freie/belegte Tage" : "for “missionctl inquiries”: free/booked days");
+    area(de ? "Countdowns" : "Countdowns", "countdowns", de ? "je Zeile: JJJJ-MM-TT Name" : "one per line: YYYY-MM-DD name");
+    new Setting(containerEl).setName(de ? "Nächster Termin in der Statusleiste" : "Next event in the status bar").addToggle(t => t.setValue(s.statusNext).onChange(v => { s.statusNext = v; save(); this.plugin.updateNext(); }));
+    text(de ? "Ordner für Besprechungsnotizen" : "Meeting notes folder", "meetingFolder");
+    h(de ? "Schreiben" : "Writing");
+    text(de ? "Ordner der Arbeit" : "Folder of the paper", "writeFolder", de ? "leer = kein Schreibfortschritt. Deckblatt, Verzeichnisse, Anhang zählen nicht mit" : "empty = no writing progress. Cover, lists and appendix are not counted");
+    new Setting(containerEl).setName(de ? "Wortziel gesamt" : "Total word goal").setDesc(de ? "0 = kein Ziel" : "0 = no goal").addText(t => t.setValue(String(s.writeGoal || 0)).onChange(v => { s.writeGoal = Number(v) || 0; save(); }));
+    text(de ? "Abgabetermin" : "Due date", "writeDue", de ? "JJJJ-MM-TT" : "YYYY-MM-DD");
+    text(de ? "Farbschema beim Schreiben" : "Colour scheme in writing mode", "focusScheme", de ? "z. B. washi, zen, paper; leer = Farbschema bleibt" : "e.g. washi, zen, paper; empty = keep the scheme");
     text(de ? "Eigener Vorlagen-Ordner" : "Own templates folder", "templateFolder", de ? "Ordner im Vault; ergänzt die eingebauten Vorlagen" : "folder in this vault; adds to the built-in templates");
     aiSettings(containerEl, s, save, () => this.display(), this.app);
     h(de ? "Mail-Entwurf" : "Email draft");
@@ -781,5 +1042,5 @@ class Settings extends PluginSettingTab {
   }
 }
 
-module.exports.__test = { quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+module.exports.__test = { T, Dashboard, inquiryState, sync, quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
   citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };
