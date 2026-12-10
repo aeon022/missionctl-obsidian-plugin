@@ -15,7 +15,7 @@ Each section appears only if its CLI is installed. Mail access needs *Full Disk 
 
 **Writing mode** — closes the side panels for a narrow column and can switch to its own colour scheme of the [missionctl theme](https://github.com/aeon022/missionctl-obsidian-theme) (e.g. Washi, Zen, Paper).
 
-**Daily note** — `Daily/YYYY-MM-DD.md` with today's events, open tasks as checkboxes, posts, unread count and a Notes section.
+**Daily note** — `Daily/YYYY-MM-DD.md` with today's events, open tasks as checkboxes, posts, unread count and a Notes section. If the note already exists (yours, Daily Notes, Periodic Notes), the briefing goes into a marked block below the frontmatter and is replaced there next time; nothing else in the note changes.
 
 **Project log & weekly review** — append dated entries (`- 16.11.2026: …`) to any log file (e.g. `stage.md`, every `stage.md` in a projects folder is found automatically). The weekly review collects the week's entries and daily notes and adds a short summary by your local AI.
 
