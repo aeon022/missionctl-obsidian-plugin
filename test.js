@@ -62,6 +62,38 @@ assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B"
   assert.strictEqual(t.T.summary(1, 2, 3, 1), "1 deadline · 2 events · 3 due · 1 inquiry");
   assert.strictEqual(t.T.summary(2, 1, 0, null), "2 deadlines · 1 event · 0 due"); }
 
+{ // review fixes (pruefer 2026-12-10)
+  // 1+2: an existing daily note is never rebuilt: briefing goes into markers, user text with $-patterns stays verbatim
+  const own = "---\nmood: ok\n---\n# My day\nwrote $& and $' here\n## Notes\nfirst\n## Notes\nsecond\n";
+  const once = t.putBriefing(own, "BRIEF");
+  assert(once.startsWith("---\nmood: ok\n---\n"), "frontmatter kept");
+  assert(once.includes("wrote $& and $' here") && once.includes("first") && once.includes("second"), "user text kept");
+  assert.strictEqual(t.putBriefing(once, "NEW").split("BRIEF").length, 1, "old briefing replaced");
+  assert(t.putBriefing(once, "NEW").includes("NEW"));
+  assert(t.putBriefing("plain note\n", "B").includes("plain note"));
+  // 3: foreign titles are defused in the daily note; plain() also escapes tags and comments
+  const md = t.dailyMarkdown({ now: new Date(2026, 11, 7, 9), e: { status: "fulfilled", value: [{ title: "Party ![x](http://t/p.gif)", location: "<img src=x>", start_time: "2026-12-07T10:00:00", end_time: "2026-12-07T11:00:00" }] },
+    t: { status: "fulfilled", value: [{ title: "#spam %%hide" }] }, p: null, m: null });
+  assert(!/(^|[^\\])(!\[x\]|<img|#spam|%%hide)/m.test(md) && md.includes("\\<img") && md.includes("\\#spam"), md);
+  // 4: a lost end marker never makes the next debrief swallow text
+  const broken = "a\n<!-- debrief:start -->\nold\nkeep me\n";
+  const next = t.putClosing(t.putClosing(broken, "<!-- debrief:start -->\nX\n<!-- debrief:end -->"), "<!-- debrief:start -->\nY\n<!-- debrief:end -->");
+  assert(next.includes("keep me") && next.includes("Y") && !next.includes("\nX\n"), next);
+  // 5: weekly review never overwrites an existing note
+  assert.strictEqual(t.freePath(p => p === "R/W50.md" || p === "R/W50 (2).md", "R/W50.md"), "R/W50 (3).md");
+  // 6+7: titles from notes or mail are never read as options
+  assert.deepStrictEqual(t.addArgs("--list Foo", "n", "L"), ["add", "--notes", "n", "--list", "L", "--", "--list Foo"]);
+  assert.deepStrictEqual(t.addArgs("x", "n", "", "message://1").slice(-4), ["--url", "message://1", "--", "x"]);
+  // 8: odd CLI output is a rejected source, not a crashed dashboard
+  assert.throws(() => t.list(null)); assert.throws(() => t.object(null)); assert.deepStrictEqual(t.list([1]), [1]);
+  // 9: a running timer without task name does not throw
+  assert.strictEqual(typeof t.statusLine([], { running: true, started_at: "2026-12-07T08:00:00" }, Date.parse("2026-12-07T09:00:00")), "string");
+  // closing: an uninstalled source is left out, a running entry without duration is no NaN
+  const c = t.closing({ status: "fulfilled", value: [] }, { status: "fulfilled", value: [{ duration_seconds: null, task: "a" }] }, null, null, new Date(2026, 11, 7, 18));
+  assert(!c.includes("NaN") && !c.includes(t.T.dbHabits), c);
+  assert(!t.meetingNote({ title: "T", start_time: "2026-12-07T14:00:00", end_time: "2026-12-07T15:00:00", attendees: [{}] }).includes("[object"));
+  assert(!/[\x00-\x1f]/.test(t.fileName("a\x00b\x1fc"))); }
+
 // AI providers: request shapes (no network)
 { const base = { ollamaUrl: "http://localhost:11434", model: "mistral:latest" };
   assert.strictEqual(t.aiRequest({ ...base }, "P", "x").url, "http://localhost:11434/api/generate");

@@ -39,7 +39,7 @@ const STR = {
     dbDone: "Done", dbTime: "Time", dbHabits: "Habits", nothing: "nothing", wrote: (a, b) => `Written: ${a} words (total ${b})`,
     mtParticipants: "Participants", mtDiscussed: "Discussed", mtDecisions: "Decisions", mtTasks: "Tasks", mtTag: "meeting", meeting: "Meeting",
     syncing: "syncing …", briefing: "Briefing", debrief: "Debrief", briefingTip: "Daily note with events, tasks, posts and mail", debriefTip: "Write the end-of-day summary into the daily note",
-    summary: (dl, ev, due, iq) => { const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`; return `${pl(dl, "deadline")} · ${pl(ev, "event")} · ${due} due${iq === null ? "" : ` · ${pl(iq, "inquiry").replace(/ys$/, "ies")}`}`; },
+    summary: (dl, ev, due, iq) => { const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`; return [dl === null ? "" : pl(dl, "deadline"), pl(ev, "event"), `${due} due`, iq === null ? "" : pl(iq, "inquiry").replace(/ys$/, "ies")].filter(Boolean).join(" · "); },
     deadlines: "Deadlines", inquiries: "Inquiries", noneOpen: "none open", free: "free", busy: "booked", interested: n => `${n} interested`,
     noMailAccess: "no mail access", noMailAccessTip: "Allow Obsidian in System Settings → Privacy & Security → Full Disk Access, then restart Obsidian.",
     taskDraft: "Task + draft", created: "✓ created", exists: "already a task", createdNotice: draft => `Task created${draft ? " and draft saved in Mail (not sent)" : ""}.`, existsNotice: "There is already a task for this.",
@@ -76,7 +76,7 @@ const STR = {
     dbDone: "Erledigt", dbTime: "Zeit", dbHabits: "Gewohnheiten", nothing: "nichts", wrote: (a, b) => `Geschrieben: ${a} Wörter (Stand ${b})`,
     mtParticipants: "Teilnehmende", mtDiscussed: "Besprochen", mtDecisions: "Beschlüsse", mtTasks: "Aufgaben", mtTag: "besprechung", meeting: "Besprechung",
     syncing: "synchronisiert …", briefing: "Briefing", debrief: "Debrief", briefingTip: "Tagesnotiz mit Terminen, Aufgaben, Posts und Mails", debriefTip: "Tagesabschluss in die Tagesnotiz schreiben",
-    summary: (dl, ev, due, iq) => `${dl} Fristen · ${ev} Termine · ${due} fällig${iq === null ? "" : ` · ${iq} Anfragen`}`,
+    summary: (dl, ev, due, iq) => [dl === null ? "" : `${dl} Fristen`, `${ev} Termine`, `${due} fällig`, iq === null ? "" : `${iq} Anfragen`].filter(Boolean).join(" · "),
     deadlines: "Fristen", inquiries: "Anfragen", noneOpen: "keine offen", free: "frei", busy: "belegt", interested: n => `${n} Interessenten`,
     noMailAccess: "kein Mail-Zugriff", noMailAccessTip: "Obsidian unter Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff erlauben, dann Obsidian neu starten.",
     taskDraft: "Aufgabe + Entwurf", created: "✓ angelegt", exists: "gibt es schon", createdNotice: draft => `Aufgabe angelegt${draft ? " und Entwurf in Apple Mail gespeichert (nicht gesendet)" : ""}.`, existsNotice: "Dafür gibt es schon eine Aufgabe.",
@@ -138,7 +138,16 @@ let VAULT = ""; // gesetzt in onload: relative Pfade gelten ab Vault-Ordner (Pak
 const expand = p => { p = (p || "").trim().replace(/^~/, HOME); return p && VAULT && !path.isAbsolute(p) ? path.join(VAULT, p) : p; };
 
 // ---------- dashboard helpers ----------
-const plain = t => String(t || "").replace(/\s+/g, " ").trim().replace(/[\\\[<`]/g, "\\$&");
+const plain = t => String(t || "").replace(/\s+/g, " ").trim().replace(/[\\\[<`#%]/g, "\\$&");
+// taskctl add with every option before "--", so a title from a note or mail is never read as an option
+const addArgs = (title, notes, list, url) => ["add", "--notes", notes, ...(list ? ["--list", list] : []), ...(url ? ["--url", url] : []), "--", title];
+// CLI output of the wrong shape becomes a rejected source instead of a crashed dashboard
+const list = v => { if (!Array.isArray(v)) throw new Error("unexpected output"); return v; };
+const object = v => { if (!v || typeof v !== "object") throw new Error("unexpected output"); return v; };
+// "R/W50.md" → "R/W50 (2).md" … while the path is taken
+function freePath(exists, p) {
+  for (let i = 2, q = p; ; q = p.replace(/\.md$/, ` (${i++}).md`)) if (!exists(q)) return q;
+}
 // "--" keeps titles/subjects that start with "-" from being read as options
 const doneArgs = t => ["done", ...(t.list ? ["--list", t.list] : []), "--", t.title];
 const startArgs = t => ["start", ...(t.list ? ["--project", t.list] : []), "--", t.title];
@@ -184,9 +193,9 @@ function progress(log, total, goal, due, now) {
     perDay: goal && left !== undefined ? Math.ceil(Math.max(0, goal - total) / Math.max(1, left)) : undefined,
     spark: days.map(n => "▁▂▃▄▅▆▇█"[Math.max(0, Math.round(n / max * 7))]).join("") };
 }
-const fileName = t => String(t || "").replace(/[\\/:*?"<>|#^\[\]\s]+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).trim() || T.meeting;
+const fileName = t => String(t || "").replace(/[\x00-\x1f\\/:*?"<>|#^\[\]\s]+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).trim() || T.meeting;
 function meetingNote(e) {
-  const day = e.start_time.slice(0, 10), people = [e.attendees || []].flat().flatMap(a => String(a.name || a.email || a).split(/[,;]/)).map(plain).filter(Boolean);
+  const day = e.start_time.slice(0, 10), people = [e.attendees || []].flat().flatMap(a => String(typeof a === "string" ? a : a?.name || a?.email || "").split(/[,;]/)).map(plain).filter(Boolean);
   return [`---`, `date: ${day}`, `tags: [${T.mtTag}]`, `---`, `# ${plain(e.title)}`, ``,
     `${dmy(new Date(`${day}T12:00:00`))}${e.all_day ? "" : `, ${hm(e.start_time)}–${hm(e.end_time)}`}${e.location ? ` · ${plain(e.location)}` : ""}`, ``,
     `## ${T.mtParticipants}`, ...(people.length ? people.map(p => `- ${p}`) : ["- "]), ``, `## ${T.mtDiscussed}`, ``, ``, `## ${T.mtDecisions}`, `- `, ``, `## ${T.mtTasks}`, `- [ ] `, ``].join("\n");
@@ -196,17 +205,27 @@ const CLOSE_START = "<!-- debrief:start -->", CLOSE_END = "<!-- debrief:end -->"
 // done/time/habit are allSettled results: one dead source must not swallow the rest
 function closing(done, time, habit, wrote, now) {
   const L = [CLOSE_START, `## ▲ Debrief · ${hm(now)}`];
-  const part = (title, r, line) => { L.push(``, `### ${title}`, ...(!ok(r) ? [`- (${T.unreachable})`] : r.value.length ? r.value.map(line) : [`- ${T.nothing}`])); };
+  const part = (title, r, line) => { if (r) L.push(``, `### ${title}`, ...(!ok(r) ? [`- (${T.unreachable})`] : r.value.length ? r.value.map(line) : [`- ${T.nothing}`])); };
   part(T.dbDone, done, t => `- ${plain(t.title)}`);
-  part(`${T.dbTime}${ok(time) && time.value.length ? ` (${dur(time.value.reduce((n, e) => n + e.duration_seconds, 0))})` : ""}`, time, e => `- ${dur(e.duration_seconds)} ${plain(e.task)}`);
+  part(`${T.dbTime}${ok(time) && time.value.length ? ` (${dur(time.value.reduce((n, e) => n + (e.duration_seconds || 0), 0))})` : ""}`, time, e => `- ${dur(e.duration_seconds || 0)} ${plain(e.task)}`);
   part(T.dbHabits, habit, h => `- ${h.checked_today ? "●" : "○"} ${plain(h.name)}`);
   if (wrote) L.push(``, T.wrote(wrote.today, wrote.total));
   return [...L, CLOSE_END].join("\n");
 }
 // replaces the block from last time, everything else in the note stays
+// (the last start marker counts: a start whose end was deleted is left alone, never used to cut text)
 function putClosing(note, block) {
-  const a = note.indexOf(CLOSE_START), b = note.indexOf(CLOSE_END, a);
+  const a = note.lastIndexOf(CLOSE_START), b = a >= 0 ? note.indexOf(CLOSE_END, a) : -1;
   return a >= 0 && b >= 0 ? note.slice(0, a) + block + note.slice(b + CLOSE_END.length) : `${note.replace(/\n*$/, "")}\n\n${block}\n`;
+}
+const BRIEF_START = "<!-- briefing:start -->", BRIEF_END = "<!-- briefing:end -->";
+// briefing into an existing note: replaces the last briefing, else goes right after the frontmatter; nothing else changes
+function putBriefing(note, body) {
+  const block = `${BRIEF_START}\n${body.replace(/\n*$/, "")}\n${BRIEF_END}`;
+  const a = note.lastIndexOf(BRIEF_START), b = a >= 0 ? note.indexOf(BRIEF_END, a) : -1;
+  if (a >= 0 && b >= 0) return note.slice(0, a) + block + note.slice(b + BRIEF_END.length);
+  const fm = note.match(/^---\n[\s\S]*?\n---\n/), at = fm ? fm[0].length : 0;
+  return `${note.slice(0, at)}${block}\n\n${note.slice(at)}`;
 }
 // colour scheme = class "mc-<name>" on body (set by Style Settings / Style Manager). Swaps it, returns the undo.
 const SCHEMES = /^mc-(?!focus$)[a-z-]+$/;
@@ -220,7 +239,7 @@ function swapScheme(list, name) {
 }
 function statusLine(evs, tm, now) {
   const parts = [], short = t => t.length > 32 ? `${t.slice(0, 31)}…` : t;
-  if (tm?.running) parts.push(`▶ ${dur(Math.max(0, Math.floor((now - Date.parse(tm.started_at)) / 1000)))} ${short(tm.task)}`);
+  if (tm?.running) parts.push(`▶ ${dur(Math.max(0, Math.floor((now - Date.parse(tm.started_at)) / 1000)))} ${short(String(tm.task || ""))}`);
   const e = (evs || []).find(x => !x.all_day && Date.parse(x.end_time) > now);
   if (e) parts.push(`${e.start_time.startsWith(ymd(new Date(now))) ? "" : `${T.tomorrow} `}${hm(e.start_time)} ${short(e.title)}`);
   return parts.join("  ·  ");
@@ -228,20 +247,20 @@ function statusLine(evs, tm, now) {
 
 // ---------- data sources (each optional: missing CLI → section hidden) ----------
 const SOURCES = {
-  t: { cli: "taskctl", load: async () => JSON.parse(await run("taskctl", ["today", "--json"])).data || [] },
-  e: { cli: "calctl", load: async (s, now) => (JSON.parse(await run("calctl", ["list", "--from", ymd(now), "--to", ymd(new Date(now.getTime() + 864e5)), "--format", "json"])).data || [])
+  t: { cli: "taskctl", load: async () => list(object(JSON.parse(await run("taskctl", ["today", "--json"]))).data || []) },
+  e: { cli: "calctl", load: async (s, now) => list(object(JSON.parse(await run("calctl", ["list", "--from", ymd(now), "--to", ymd(new Date(now.getTime() + 864e5)), "--format", "json"]))).data || [])
     .sort((a, b) => a.start_time.localeCompare(b.start_time)) },
-  m: { cli: "mailctl", load: async () => JSON.parse(await run("mailctl", ["inbox", "--unread", "--count", "50", "--json"])) || [] },
+  m: { cli: "mailctl", load: async () => list(JSON.parse(await run("mailctl", ["inbox", "--unread", "--count", "50", "--json"])) || []) },
   p: { cli: "postctl", load: async s => {
     const args = [...(s.postProfile ? ["--profile", s.postProfile] : []), "list", "--status", "scheduled", "--format", "json"], until = Date.now() + 7 * 864e5;
-    return (JSON.parse(await run("postctl", args)).posts || []).filter(p => p.scheduled_at && Date.parse(p.scheduled_at) <= until)
+    return list(object(JSON.parse(await run("postctl", args))).posts || []).filter(p => p.scheduled_at && Date.parse(p.scheduled_at) <= until)
       .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at));
   } },
-  q: { cli: "missionctl", load: async s => JSON.parse(await run("missionctl", ["inquiries", "--cal", s.eventCalendar || ""])) },
-  tm: { cli: "timectl", load: async () => JSON.parse(await run("timectl", ["status", "--json"])) },
-  h: { cli: "habctl", load: async () => JSON.parse(await run("habctl", ["today", "--json"])).data || [] },
-  done: { cli: "taskctl", load: async (s, now) => (JSON.parse(await run("taskctl", ["list", "--all", "--json"])).data || []).filter(t => (t.completed_at || "").startsWith(ymd(now))) },
-  log: { cli: "timectl", load: async (s, now) => (JSON.parse(await run("timectl", ["log", "--days", "2", "--json"])).entries || []).filter(e => e.started_at.startsWith(ymd(now))) },
+  q: { cli: "missionctl", load: async s => object(JSON.parse(await run("missionctl", ["inquiries", ...(s.eventCalendar ? ["--cal", s.eventCalendar] : [])]))) },
+  tm: { cli: "timectl", load: async () => object(JSON.parse(await run("timectl", ["status", "--json"]))) },
+  h: { cli: "habctl", load: async () => list(object(JSON.parse(await run("habctl", ["today", "--json"]))).data || []) },
+  done: { cli: "taskctl", load: async (s, now) => list(object(JSON.parse(await run("taskctl", ["list", "--all", "--json"]))).data || []).filter(t => (t.completed_at || "").startsWith(ymd(now))) },
+  log: { cli: "timectl", load: async (s, now) => list(object(JSON.parse(await run("timectl", ["log", "--days", "2", "--json"]))).entries || []).filter(e => e.started_at.startsWith(ymd(now))) },
 };
 async function gather(s, has = which, keys = Object.keys(SOURCES)) {
   const now = new Date(), d = { now };
@@ -267,21 +286,25 @@ const SKIP = /total|cover|title page|declaration|contents|references|bibliograph
 const written = t => words(t.replace(/<!--[\s\S]*?-->|%%[\s\S]*?%%/g, " "));
 const ok = r => r && r.status === "fulfilled";
 
-function dailyMarkdown(d) {
-  const day = d.now.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  const today = ymd(d.now), L = ["---", `date: ${today}`, "tags: [daily]", "---", `# ${day}`, ""];
+// briefing sections; titles and places come from other people's calendars and mail, so they are defused
+function briefingBody(d) {
+  const today = ymd(d.now), L = [];
   if (d.e) { L.push(`## ${T.secEvents}`);
     if (ok(d.e)) { const ev = d.e.value.filter(x => x.start_time.startsWith(today));
-      L.push(...(ev.length ? ev.map(x => `- ${x.all_day ? T.allDay : `${hm(x.start_time)}–${hm(x.end_time)}`} ${x.title}${x.location ? ` (${x.location})` : ""}`) : [`- ${T.none}`])); }
+      L.push(...(ev.length ? ev.map(x => `- ${x.all_day ? T.allDay : `${hm(x.start_time)}–${hm(x.end_time)}`} ${plain(x.title)}${x.location ? ` (${plain(x.location)})` : ""}`) : [`- ${T.none}`])); }
     else L.push(`- (${T.unreachable})`); L.push(""); }
   if (d.t) { L.push(`## ${T.secTasks}`);
-    if (ok(d.t)) L.push(...(d.t.value.length ? d.t.value.map(x => `- [ ] ${x.title}${x.due_date ? ` (${T.due(dm(x.due_date))})` : ""}`) : [`- ${T.none}`]));
+    if (ok(d.t)) L.push(...(d.t.value.length ? d.t.value.map(x => `- [ ] ${plain(x.title)}${x.due_date ? ` (${T.due(dm(x.due_date))})` : ""}`) : [`- ${T.none}`]));
     else L.push(`- (${T.unreachable})`); L.push(""); }
   if (d.p && ok(d.p)) { const ps = d.p.value.filter(x => x.scheduled_at.startsWith(today));
-    L.push(`## ${T.secPosts}`, ...(ps.length ? ps.map(x => `- ${hm(x.scheduled_at)} ${x.platform}: ${x.title || x.id}`) : [`- ${T.none}`]), ""); }
+    L.push(`## ${T.secPosts}`, ...(ps.length ? ps.map(x => `- ${hm(x.scheduled_at)} ${plain(x.platform)}: ${plain(x.title || x.id)}`) : [`- ${T.none}`]), ""); }
   if (d.m) L.push(`## ${T.secMail}`, ok(d.m) ? `- ${T.unread(d.m.value.length)}` : `- (${T.unreachable})`, "");
-  L.push(`## ${T.secNotes}`, "", "");
   return L.join("\n");
+}
+function dailyMarkdown(d) {
+  const day = d.now.toLocaleDateString(loc, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return putBriefing(`---\ndate: ${ymd(d.now)}\ntags: [daily]\n---\n# ${day}\n\n## ${T.secNotes}\n\n`, briefingBody(d))
+    .replace(/(---\n)(<!-- briefing:start -->[\s\S]*?<!-- briefing:end -->\n\n)(# .*\n\n)/, "$1$3$2");
 }
 
 // ---------- project log + weekly review ----------
@@ -323,7 +346,7 @@ async function ollama(s, prompt, text) {
   return r.json.response.trim().replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/, "$1").trim();
 }
 
-// ---------- KI-Anbieter: lokal (Ollama) oder Cloud (OpenRouter, Claude, Gemini, OpenAI) – Gerwin 17.11.2026 ----------
+// ---------- AI providers: local (Ollama) or cloud (OpenRouter, Claude, Gemini, OpenAI) ----------
 // Ollama bleibt Standard. Cloud-Anbieter bekommen den Text auf ihre Server; Schlüssel liegen unverschlüsselt in data.json des Vaults.
 const AI = {
   ollama:     { label: "Ollama (lokal)", cloud: false },
@@ -651,7 +674,11 @@ class Dashboard extends ItemView {
       new Notice(made ? T.createdNotice(out.includes("draft saved")) : T.existsNotice);
     } catch (e) { btn.disabled = false; btn.setText(T.taskDraft); new Notice(`missionctl: ${e.message}`, 10000); }
   }
+  // one broken section must not leave an empty dashboard
   render(d) {
+    try { this.draw(d); } catch (e) { this.contentEl.createDiv({ cls: "mc-err", text: `${T.unreachable}: ${e.message}` }); }
+  }
+  draw(d) {
     const el = this.contentEl; el.empty(); el.addClass("mc-dash");
     if (!d) { el.createDiv({ cls: "mc-title", text: `> missionctl  ·  ${T.loading}` }); return; }
     const top = el.createDiv({ cls: "mc-title" });
@@ -664,7 +691,7 @@ class Dashboard extends ItemView {
 
     const today = ymd(d.now), n = r => ok(r) ? r.value.length : "?";
     const dl = ok(d.q) ? d.q.value.deadlines || [] : [], iq = ok(d.q) ? d.q.value.inquiries || [] : [], iqErr = ok(d.q) ? d.q.value.inquiries_error : "";
-    el.createDiv({ cls: "mc-summary", text: T.summary(d.q ? (ok(d.q) ? dl.length : "?") : 0, n(d.e), n(d.t), d.q && !iqErr ? (ok(d.q) ? iq.length : "?") : null) });
+    el.createDiv({ cls: "mc-summary", text: T.summary(d.q ? (ok(d.q) ? dl.length : "?") : null, n(d.e), n(d.t), d.q && !iqErr ? (ok(d.q) ? iq.length : "?") : null) });
     this.deck(el, d);
     const cols = el.createDiv({ cls: "mc-cols" }), main = cols.createDiv(), side = cols.createDiv();
     let ul;
@@ -801,7 +828,7 @@ class ResultModal extends Modal {
 module.exports = class Missionctl extends Plugin {
   async onload() {
     VAULT = this.app.vault.adapter.basePath || "";
-    this.settings = Object.assign({}, DEFAULTS, await this.loadData());
+    this.settings = Object.assign(structuredClone(DEFAULTS), await this.loadData());
     this.registerView(VIEW, leaf => new Dashboard(leaf, this));
     this.addRibbonIcon("terminal-square", "missionctl", () => this.openDashboard());
     const cmd = (id, en, de, o) => this.addCommand({ id, name: LANG === "de" ? de : en, ...o });
@@ -867,8 +894,10 @@ module.exports = class Missionctl extends Plugin {
   }
   async updateNext() {
     if (!this.settings.statusNext || !this.next) return this.next?.setText("");
-    const d = await gather(this.settings, which, ["e", "tm"]);
-    this.next.setText(statusLine(ok(d.e) ? d.e.value : [], ok(d.tm) ? d.tm.value : null, Date.now()));
+    try {
+      const d = await gather(this.settings, which, ["e", "tm"]);
+      this.next.setText(statusLine(ok(d.e) ? d.e.value : [], ok(d.tm) ? d.tm.value : null, Date.now()));
+    } catch { this.next.setText(""); }
   }
 
   async openDashboard() {
@@ -876,19 +905,19 @@ module.exports = class Missionctl extends Plugin {
     if (!ex) await leaf.setViewState({ type: VIEW, active: true });
     this.app.workspace.revealLeaf(leaf);
   }
+  // a new note gets the full briefing; an existing one (yours, Daily Notes, Periodic Notes) only gets the marked block
   async daily() {
     const folder = normalizePath(this.settings.dailyFolder), p = normalizePath(`${folder}/${ymd(new Date())}.md`);
     let f = this.app.vault.getAbstractFileByPath(p);
-    const marker = `## ${T.secNotes}`;
-    if (f && !(await this.app.vault.read(f)).includes(`## ${T.secTasks}`) && !(await this.app.vault.read(f)).includes(`## ${T.secEvents}`)) {
-      const old = await this.app.vault.read(f), notes = old.split(marker)[1] || `\n${stripFm(old)}`;
-      await this.app.vault.modify(f, dailyMarkdown(await gather(this.settings)).replace(new RegExp(`${marker}\\n[\\s\\S]*$`), marker + notes));
-    }
-    if (!f) {
-      const n = new Notice(T.building, 0), md = dailyMarkdown(await gather(this.settings)); n.hide();
-      if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
-      f = await this.app.vault.create(p, md);
-    }
+    const n = new Notice(T.building, 0);
+    try {
+      await sync(); const d = await gather(this.settings);
+      if (f) await this.app.vault.process(f, t => putBriefing(t, briefingBody(d)));
+      else {
+        if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
+        f = await this.app.vault.create(p, dailyMarkdown(d));
+      }
+    } finally { n.hide(); }
     this.app.workspace.getLeaf(false).openFile(f);
     return f;
   }
@@ -910,16 +939,15 @@ module.exports = class Missionctl extends Plugin {
   }
   async mailToTask(m, btn) {
     const from = (m.from || "").replace(/<.*>/, "").trim();
-    const args = ["add", `Mail: ${m.subject}`.slice(0, 200), "--notes", `${from} (${m.account || ""}), ${new Date(m.date).toLocaleString(loc)}\n${m.subject}`];
-    if (m.id && m.id.includes("@")) args.push("--url", `message://%3c${encodeURIComponent(m.id)}%3e`);
-    if (this.settings.taskList) args.push("--list", this.settings.taskList);
+    const args = addArgs(`Mail: ${m.subject}`.slice(0, 200), `${from} (${m.account || ""}), ${new Date(m.date).toLocaleString(loc)}\n${m.subject}`,
+      this.settings.taskList, m.id && m.id.includes("@") ? `message://%3c${encodeURIComponent(m.id)}%3e` : "");
     try { await run("taskctl", args); btn.setText(T.taskDone); btn.disabled = true; new Notice(T.taskCreated); } catch (e) { new Notice(`taskctl: ${e.message}`, 10000); }
   }
   async tasksOut(view) {
     const tasks = openTasks(view.editor.getValue()); if (!tasks.length) return new Notice(T.noTasks);
     if (!which("taskctl")) return new Notice("taskctl not found — https://missionctl.sh");
     new ConfirmModal(this.app, T.tasksOut(tasks.length), tasks.map(t => ({ label: t })), async pick => {
-      let n = 0; for (const t of pick) { const a = ["add", t.label, "--notes", `Obsidian: ${view.file.path}`]; if (this.settings.taskList) a.push("--list", this.settings.taskList);
+      let n = 0; for (const t of pick) { const a = addArgs(t.label, `Obsidian: ${view.file.path}`, this.settings.taskList);
         try { await run("taskctl", a); n++; } catch (e) { new Notice(`taskctl: ${e.message}`, 8000); } }
       new Notice(T.tasksCreated(n));
     }).open();
@@ -944,7 +972,7 @@ module.exports = class Missionctl extends Plugin {
     const md = `---\ndate: ${ymd(now)}\ntags: [review]\n---\n# ${T.reviewTitle(kw, dmy(from), dmy(now))}\n\n## ${T.reviewSummary}\n${summary}\n\n## ${T.reviewLog}\n${raw || T.reviewNone}\n\n## ${T.secNotes}\n\n`;
     const folder = normalizePath(this.settings.reviewFolder), p = normalizePath(`${folder}/${now.getFullYear()}-W${pad(kw)}.md`);
     if (!this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder).catch(() => {});
-    const ex = this.app.vault.getAbstractFileByPath(p), f = ex ? (await this.app.vault.modify(ex, md), ex) : await this.app.vault.create(p, md);
+    const f = await this.app.vault.create(freePath(x => !!this.app.vault.getAbstractFileByPath(x), p), md); // never overwrite last run's review
     this.app.workspace.getLeaf(false).openFile(f);
   }
   async ai(kind, editor) {
@@ -1005,7 +1033,7 @@ class Settings extends PluginSettingTab {
   display() {
     const { containerEl } = this, s = this.plugin.settings, save = () => this.plugin.save(), de = LANG === "de"; containerEl.empty();
     const text = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addText(t => t.setValue(String(s[key] ?? "")).onChange(v => { s[key] = v.trim(); save(); }));
-    const area = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addTextArea(t => { t.setValue(s[key]).onChange(v => { s[key] = v; save(); }); t.inputEl.rows = 4; t.inputEl.style.width = "100%"; });
+    const area = (name, key, desc) => new Setting(containerEl).setName(name).setDesc(desc || "").addTextArea(t => { t.setValue(s[key]).onChange(v => { s[key] = v; save(); }); t.inputEl.rows = 4; t.inputEl.addClass("mc-wide"); });
     const h = t => new Setting(containerEl).setName(t).setHeading();
     const found = ["taskctl", "calctl", "mailctl", "postctl", "timectl", "habctl", "missionctl"].map(c => `${c} ${which(c) ? "✓" : "–"}`).join(" · ");
     containerEl.createEl("p", { cls: "setting-item-description", text: `${de ? "Gefundene Werkzeuge" : "Detected CLIs"}: ${found}` });
@@ -1042,5 +1070,5 @@ class Settings extends PluginSettingTab {
   }
 }
 
-module.exports.__test = { T, Dashboard, inquiryState, sync, quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+module.exports.__test = { putBriefing, freePath, addArgs, list, object, T, Dashboard, inquiryState, sync, quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
   citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };
