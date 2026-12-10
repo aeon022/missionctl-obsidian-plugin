@@ -76,7 +76,7 @@ const STR = {
     dbDone: "Erledigt", dbTime: "Zeit", dbHabits: "Gewohnheiten", nothing: "nichts", wrote: (a, b) => `Geschrieben: ${a} Wörter (Stand ${b})`,
     mtParticipants: "Teilnehmende", mtDiscussed: "Besprochen", mtDecisions: "Beschlüsse", mtTasks: "Aufgaben", mtTag: "besprechung", meeting: "Besprechung",
     syncing: "synchronisiert …", briefing: "Briefing", debrief: "Debrief", briefingTip: "Tagesnotiz mit Terminen, Aufgaben, Posts und Mails", debriefTip: "Tagesabschluss in die Tagesnotiz schreiben",
-    summary: (dl, ev, due, iq) => [dl === null ? "" : `${dl} Fristen`, `${ev} Termine`, `${due} fällig`, iq === null ? "" : `${iq} Anfragen`].filter(Boolean).join(" · "),
+    summary: (dl, ev, due, iq) => { const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`; return [dl === null ? "" : pl(dl, "Frist", "Fristen"), pl(ev, "Termin", "Termine"), `${due} fällig`, iq === null ? "" : pl(iq, "Anfrage", "Anfragen")].filter(Boolean).join(" · "); },
     deadlines: "Fristen", inquiries: "Anfragen", noneOpen: "keine offen", free: "frei", busy: "belegt", interested: n => `${n} Interessenten`,
     noMailAccess: "kein Mail-Zugriff", noMailAccessTip: "Obsidian unter Systemeinstellungen → Datenschutz & Sicherheit → Festplattenvollzugriff erlauben, dann Obsidian neu starten.",
     taskDraft: "Aufgabe + Entwurf", created: "✓ angelegt", exists: "gibt es schon", createdNotice: draft => `Aufgabe angelegt${draft ? " und Entwurf in Apple Mail gespeichert (nicht gesendet)" : ""}.`, existsNotice: "Dafür gibt es schon eine Aufgabe.",
@@ -1070,5 +1070,5 @@ class Settings extends PluginSettingTab {
   }
 }
 
-module.exports.__test = { putBriefing, freePath, addArgs, list, object, T, Dashboard, inquiryState, sync, quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+module.exports.__test = { STR, putBriefing, freePath, addArgs, list, object, T, Dashboard, inquiryState, sync, quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
   citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };

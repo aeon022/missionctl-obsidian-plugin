@@ -60,7 +60,9 @@ assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B"
   assert.strictEqual(t.inquiryState("unable to open database: authorization denied"), "noAccess");
   assert.strictEqual(t.inquiryState("boom"), "unreachable");
   assert.strictEqual(t.T.summary(1, 2, 3, 1), "1 deadline · 2 events · 3 due · 1 inquiry");
-  assert.strictEqual(t.T.summary(2, 1, 0, null), "2 deadlines · 1 event · 0 due"); }
+  assert.strictEqual(t.T.summary(2, 1, 0, null), "2 deadlines · 1 event · 0 due");
+  assert.strictEqual(t.STR.de.summary(1, 1, 2, 1), "1 Frist · 1 Termin · 2 fällig · 1 Anfrage");
+  assert.strictEqual(t.STR.de.summary(2, 3, 0, 2), "2 Fristen · 3 Termine · 0 fällig · 2 Anfragen"); }
 
 { // review fixes (pruefer 2026-12-10)
   // 1+2: an existing daily note is never rebuilt: briefing goes into markers, user text with $-patterns stays verbatim
