@@ -36,6 +36,8 @@ const STR = {
     checkNote: "Matched by first author + year. Citations in captions/tables count; please double-check hits.",
     tasksOut: n => `${n} tasks to Reminders`, create: "Create", tasksCreated: n => `${n} tasks created.`, noTasks: "No open tasks (- [ ] …) in this note.",
     ok_: "OK", words: n => `${n} words`, st: d => `as of ${d}`,
+    dbDone: "Done", dbTime: "Time", dbHabits: "Habits", nothing: "nothing", wrote: (a, b) => `Written: ${a} words (total ${b})`,
+    mtParticipants: "Participants", mtDiscussed: "Discussed", mtDecisions: "Decisions", mtTasks: "Tasks", mtTag: "meeting", meeting: "Meeting",
   },
   de: {
     loading: "lädt …", refresh: "aktualisieren", daily: "Tagesnotiz", none: "keine", nothingDue: "nichts fällig",
@@ -60,6 +62,8 @@ const STR = {
     checkNote: "Abgleich über erste:n Autor:in + Jahr. Zitate in Bildunterschriften/Tabellen zählen mit; Treffer kurz gegenprüfen.",
     tasksOut: n => `${n} Aufgaben an Erinnerungen`, create: "Anlegen", tasksCreated: n => `${n} Aufgaben angelegt.`, noTasks: "Keine offenen Aufgaben (- [ ] …) in dieser Notiz.",
     ok_: "OK", words: n => `${n} Wörter`, st: d => `Stand ${d}`,
+    dbDone: "Erledigt", dbTime: "Zeit", dbHabits: "Gewohnheiten", nothing: "nichts", wrote: (a, b) => `Geschrieben: ${a} Wörter (Stand ${b})`,
+    mtParticipants: "Teilnehmende", mtDiscussed: "Besprochen", mtDecisions: "Beschlüsse", mtTasks: "Aufgaben", mtTag: "besprechung", meeting: "Besprechung",
   },
 };
 const LANG = (() => { try { return (window.localStorage.getItem("language") || "en").startsWith("de") ? "de" : "en"; } catch { return "en"; } })();
@@ -108,6 +112,95 @@ const stripFm = t => t.replace(/^---\n[\s\S]*?\n---\n?/, "");
 const words = t => (stripFm(t).replace(/```[\s\S]*?```/g, " ").match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
 let VAULT = ""; // gesetzt in onload: relative Pfade gelten ab Vault-Ordner (Paket zum Weitergeben)
 const expand = p => { p = (p || "").trim().replace(/^~/, HOME); return p && VAULT && !path.isAbsolute(p) ? path.join(VAULT, p) : p; };
+
+// ---------- dashboard helpers ----------
+const plain = t => String(t || "").replace(/\s+/g, " ").trim().replace(/[\\\[<`]/g, "\\$&");
+// "--" keeps titles/subjects that start with "-" from being read as options
+const doneArgs = t => ["done", ...(t.list ? ["--list", t.list] : []), "--", t.title];
+const startArgs = t => ["start", ...(t.list ? ["--project", t.list] : []), "--", t.title];
+const inquiryArgs = (q, s) => ["mailtask", "--open", "--draft", "--cal", s.eventCalendar || "",
+  ...(s.mailAccount ? ["--account", s.mailAccount] : []), ...(q.address ? ["--from", q.address] : []), "--", q.subject];
+// "Milk tomorrow" / "Report 12.1." → due date from the last word, otherwise today (so it shows on the dashboard)
+function quickArgs(text, now, list) {
+  let title = text.trim(), due = ymd(now);
+  const m = title.match(/^(.*\S)\s+(today|tomorrow|heute|morgen|(\d{1,2})\.(\d{1,2})\.(\d{4})?)$/i);
+  if (m) {
+    const w = m[2].toLowerCase();
+    let d = w === "morgen" || w === "tomorrow" ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) : now;
+    if (m[3]) {
+      d = new Date(+(m[5] || now.getFullYear()), m[4] - 1, +m[3]);
+      if (!m[5] && ymd(d) < ymd(now)) d.setFullYear(d.getFullYear() + 1);
+    }
+    if (!m[3] || (d.getDate() === +m[3] && d.getMonth() === m[4] - 1)) { title = m[1]; due = ymd(d); }
+  }
+  return ["add", "--due", due, ...(list ? ["--list", list] : []), "--", title];
+}
+// lines "2027-01-15 Exam" → [{days, name}], past dates drop out
+function countdowns(text, now) {
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return (text || "").split("\n").flatMap(l => {
+    const m = l.trim().match(/^(\d{4})-(\d\d)-(\d\d)\s+(.+)$/);
+    if (!m) return [];
+    const days = Math.round((Date.UTC(+m[1], m[2] - 1, +m[3]) - today) / 864e5);
+    return days < 0 ? [] : [{ days, name: m[4] }];
+  }).sort((a, b) => a.days - b.days);
+}
+const bar = (done, total) => { const n = total ? Math.round(done / total * 10) : 0; return `[${"█".repeat(n)}${"░".repeat(10 - n)}] ${done}/${total}`; };
+const clock = s => `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+// word count per day: {day: {start, end}}, keeps 60 days
+function logWords(log, today, total) {
+  const before = Object.keys(log).filter(d => d < today).sort();
+  const start = log[today]?.start ?? (before.length ? log[before[before.length - 1]].end : total);
+  return Object.fromEntries([...before.slice(-59).map(d => [d, log[d]]), [today, { start, end: total }]]);
+}
+function progress(log, total, goal, due, now) {
+  const days = Object.keys(log).sort().slice(-14).map(d => log[d].end - log[d].start), max = Math.max(1, ...days);
+  const left = due ? countdowns(`${due} x`, now)[0]?.days : undefined;
+  return { total, goal, today: log[ymd(now)] ? total - log[ymd(now)].start : 0, left,
+    perDay: goal && left !== undefined ? Math.ceil(Math.max(0, goal - total) / Math.max(1, left)) : undefined,
+    spark: days.map(n => "▁▂▃▄▅▆▇█"[Math.max(0, Math.round(n / max * 7))]).join("") };
+}
+const fileName = t => String(t || "").replace(/[\\/:*?"<>|#^\[\]\s]+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).trim() || T.meeting;
+function meetingNote(e) {
+  const day = e.start_time.slice(0, 10), people = [e.attendees || []].flat().flatMap(a => String(a.name || a.email || a).split(/[,;]/)).map(plain).filter(Boolean);
+  return [`---`, `date: ${day}`, `tags: [${T.mtTag}]`, `---`, `# ${plain(e.title)}`, ``,
+    `${dmy(new Date(`${day}T12:00:00`))}${e.all_day ? "" : `, ${hm(e.start_time)}–${hm(e.end_time)}`}${e.location ? ` · ${plain(e.location)}` : ""}`, ``,
+    `## ${T.mtParticipants}`, ...(people.length ? people.map(p => `- ${p}`) : ["- "]), ``, `## ${T.mtDiscussed}`, ``, ``, `## ${T.mtDecisions}`, `- `, ``, `## ${T.mtTasks}`, `- [ ] `, ``].join("\n");
+}
+const dur = s => `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)} h`;
+const CLOSE_START = "<!-- debrief:start -->", CLOSE_END = "<!-- debrief:end -->";
+// done/time/habit are allSettled results: one dead source must not swallow the rest
+function closing(done, time, habit, wrote, now) {
+  const L = [CLOSE_START, `## ▲ Debrief · ${hm(now)}`];
+  const part = (title, r, line) => { L.push(``, `### ${title}`, ...(!ok(r) ? [`- (${T.unreachable})`] : r.value.length ? r.value.map(line) : [`- ${T.nothing}`])); };
+  part(T.dbDone, done, t => `- ${plain(t.title)}`);
+  part(`${T.dbTime}${ok(time) && time.value.length ? ` (${dur(time.value.reduce((n, e) => n + e.duration_seconds, 0))})` : ""}`, time, e => `- ${dur(e.duration_seconds)} ${plain(e.task)}`);
+  part(T.dbHabits, habit, h => `- ${h.checked_today ? "●" : "○"} ${plain(h.name)}`);
+  if (wrote) L.push(``, T.wrote(wrote.today, wrote.total));
+  return [...L, CLOSE_END].join("\n");
+}
+// replaces the block from last time, everything else in the note stays
+function putClosing(note, block) {
+  const a = note.indexOf(CLOSE_START), b = note.indexOf(CLOSE_END, a);
+  return a >= 0 && b >= 0 ? note.slice(0, a) + block + note.slice(b + CLOSE_END.length) : `${note.replace(/\n*$/, "")}\n\n${block}\n`;
+}
+// colour scheme = class "mc-<name>" on body (set by Style Settings / Style Manager). Swaps it, returns the undo.
+const SCHEMES = /^mc-(?!focus$)[a-z-]+$/;
+function swapScheme(list, name) {
+  const want = String(name || "").trim().toLowerCase().replace(/\s+/g, "-");
+  if (!/^[a-z-]+$/.test(want)) return () => {};
+  const old = [...list].filter(c => SCHEMES.test(c));
+  if (old.length) list.remove(...old);
+  list.add(`mc-${want}`);
+  return () => { list.remove(`mc-${want}`); if (old.length) list.add(...old); };
+}
+function statusLine(evs, tm, now) {
+  const parts = [], short = t => t.length > 32 ? `${t.slice(0, 31)}…` : t;
+  if (tm?.running) parts.push(`▶ ${dur(Math.max(0, Math.floor((now - Date.parse(tm.started_at)) / 1000)))} ${short(tm.task)}`);
+  const e = (evs || []).find(x => !x.all_day && Date.parse(x.end_time) > now);
+  if (e) parts.push(`${e.start_time.startsWith(ymd(new Date(now))) ? "" : `${T.tomorrow} `}${hm(e.start_time)} ${short(e.title)}`);
+  return parts.join("  ·  ");
+}
 
 // ---------- data sources (each optional: missing CLI → section hidden) ----------
 const SOURCES = {
@@ -688,5 +781,5 @@ class Settings extends PluginSettingTab {
   }
 }
 
-module.exports.__test = { openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
+module.exports.__test = { quickArgs, countdowns, bar, clock, startArgs, doneArgs, inquiryArgs, logWords, progress, closing, putClosing, statusLine, meetingNote, swapScheme, plain, fileName, openRouterLogin, aiRequest, aiParse, looksSensitive, aiLabel, expand, setVault: v => { VAULT = v; }, words, stripFm, dailyMarkdown, gather, ymd, ollama, PROMPTS, inTextCitations, referenceEntries, checkSources, apaShort, fullReference,
   citation, logFiles, logWeek, appendLog, isoWeek, openTasks, which, LANG };

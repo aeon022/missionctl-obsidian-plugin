@@ -24,6 +24,35 @@ assert.strictEqual(t.citation({ citeStyle: "apa" }, item, "12"), "(Smith, 2020, 
 assert.strictEqual(t.citation({ citeStyle: "pandoc" }, item, ""), "[@smithTitle2020]");
 assert.strictEqual(t.apaShort({ ...item, author: [{ family: "A" }, { family: "B" }, { family: "C" }] }).n, "A et al.");
 
+// dashboard helpers (ported from the dashboard of 0.2.0)
+{ const now = new Date(2026, 11, 7);
+  assert.deepStrictEqual(t.quickArgs("Milk tomorrow", now), ["add", "--due", "2026-12-08", "--", "Milk"]);
+  assert.deepStrictEqual(t.quickArgs("Report today", now), ["add", "--due", "2026-12-07", "--", "Report"]);
+  assert.deepStrictEqual(t.quickArgs("Milch morgen", now), ["add", "--due", "2026-12-08", "--", "Milch"]);
+  assert.deepStrictEqual(t.quickArgs("Proposal 12.1.", now, "Office"), ["add", "--due", "2027-01-12", "--list", "Office", "--", "Proposal"]);
+  assert.deepStrictEqual(t.quickArgs("-x 31.2.", now), ["add", "--due", "2026-12-07", "--", "-x 31.2."]);
+  assert.deepStrictEqual(t.countdowns("2027-01-15 Exam\nnonsense\n2026-12-01 old\n2026-12-15 Draft", now), [{ days: 8, name: "Draft" }, { days: 39, name: "Exam" }]);
+  assert.strictEqual(t.bar(6, 10), "[██████░░░░] 6/10"); assert.strictEqual(t.clock(3725), "01:02:05");
+  assert.deepStrictEqual(t.startArgs({ title: "-t", list: "L" }), ["start", "--project", "L", "--", "-t"]);
+  assert.deepStrictEqual(t.doneArgs({ title: "-x", list: "Office" }), ["done", "--list", "Office", "--", "-x"]);
+  const a = t.inquiryArgs({ subject: "--dry", address: "a@example.org" }, { eventCalendar: "V", mailAccount: "" });
+  assert.deepStrictEqual(a.slice(-4), ["--from", "a@example.org", "--", "--dry"]); }
+{ const now = new Date(2026, 11, 7, 12, 0);
+  const log = t.logWords({ "2026-12-06": { start: 0, end: 100 } }, "2026-12-07", 160);
+  assert.deepStrictEqual(log["2026-12-07"], { start: 100, end: 160 });
+  assert.strictEqual(t.logWords(log, "2026-12-07", 200)["2026-12-07"].start, 100);
+  const w = t.progress(log, 160, 1000, "2026-12-17", now); assert.deepStrictEqual([w.today, w.left, w.perDay, w.spark], [60, 10, 84, "█▅"]);
+  const block = t.closing({ status: "fulfilled", value: [{ title: "a $& b" }] }, { status: "rejected" }, { status: "fulfilled", value: [] }, null, now);
+  const once = t.putClosing("# Day\n\n## Notes\n", block);
+  assert.strictEqual(t.putClosing(once + "later\n", block), once + "later\n"); assert(block.includes("(unavailable)"));
+  assert.strictEqual(t.statusLine([{ start_time: "2026-12-07T14:00:00", end_time: "2026-12-07T15:00:00", title: "Weekly" }], null, now.getTime()), "14:00 Weekly");
+  assert(t.meetingNote({ title: "T", start_time: "2026-12-07T14:00:00", end_time: "2026-12-07T15:00:00", attendees: "A, B" }).includes("- A\n- B")); }
+{ const set = new Set(["theme-dark", "mc-signal", "mc-focus"]);
+  const list = { [Symbol.iterator]: () => set[Symbol.iterator](), add: (...c) => c.forEach(x => set.add(x)), remove: (...c) => c.forEach(x => set.delete(x)) };
+  const back = t.swapScheme(list, "Washi"); assert.deepStrictEqual([...set].sort(), ["mc-focus", "mc-washi", "theme-dark"]);
+  back(); assert.deepStrictEqual([...set].sort(), ["mc-focus", "mc-signal", "theme-dark"]);
+  t.swapScheme(list, "")(); assert(set.has("mc-signal")); }
+
 // AI providers: request shapes (no network)
 { const base = { ollamaUrl: "http://localhost:11434", model: "mistral:latest" };
   assert.strictEqual(t.aiRequest({ ...base }, "P", "x").url, "http://localhost:11434/api/generate");
